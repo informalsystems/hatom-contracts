@@ -1,0 +1,92 @@
+{
+  "validators": [
+    {
+      "operator_address": "cosmosvaloper1testa",
+      "jailed": false,
+      "status": "BOND_STATUS_BONDED",
+      "commission": {
+        "commission_rates": {
+          "rate": "0.050000000000000000",
+          "max_rate": "0.200000000000000000",
+          "max_change_rate": "0.010000000000000000"
+        }
+      }
+    },
+    {
+      "operator_address": "cosmosvaloper1testb",
+      "jailed": false,
+      "status": "BOND_STATUS_BONDED",
+      "commission": {
+        "commission_rates": {
+          "rate": "0.050000000000000000",
+          "max_rate": "0.200000000000000000",
+          "max_change_rate": "0.010000000000000000"
+        }
+      }
+    },
+    {
+      "operator_address": "cosmosvaloper1testc",
+      "jailed": false,
+      "status": "BOND_STATUS_BONDED",
+      "commission": {
+        "commission_rates": {
+          "rate": "0.050000000000000000",
+          "max_rate": "0.200000000000000000",
+          "max_change_rate": "0.010000000000000000"
+        }
+      }
+    },
+    {
+      "operator_address": "cosmosvaloper1testd",
+      "jailed": true,
+      "status": "BOND_STATUS_UNBONDING",
+      "commission": {
+        "commission_rates": {
+          "rate": "0.050000000000000000",
+          "max_rate": "0.200000000000000000",
+          "max_change_rate": "0.010000000000000000"
+        }
+      }
+    },
+    {
+      "operator_address": "cosmosvaloper1teste",
+      "jailed": false,
+      "status": "BOND_STATUS_UNBONDED",
+      "commission": {
+        "commission_rates": {
+          "rate": "0.050000000000000000",
+          "max_rate": "0.200000000000000000",
+          "max_change_rate": "0.010000000000000000"
+        }
+      }
+    },
+    {
+      "operator_address": "cosmosvaloper1testf",
+      "jailed": false,
+      "status": "BOND_STATUS_BONDED",
+      "commission": {
+        "commission_rates": {
+          "rate": "0.100000000000000000",
+          "max_rate": "0.200000000000000000",
+          "max_change_rate": "0.010000000000000000"
+        }
+      }
+    },
+    {
+      "operator_address": "cosmosvaloper1testg",
+      "jailed": false,
+      "status": "BOND_STATUS_BONDED",
+      "commission": {
+        "commission_rates": {
+          "rate": "0.050000000000000000",
+          "max_rate": "0.200000000000000000",
+          "max_change_rate": "0.010000000000000000"
+        }
+      }
+    }
+  ],
+  "pagination": {
+    "next_key": null,
+    "total": "7"
+  }
+}

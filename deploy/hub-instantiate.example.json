@@ -1,0 +1,29 @@
+{
+  "admin": "<ADMIN_MULTISIG>",
+  "subdenom": "hatom",
+  "name": "Staked ATOM",
+  "symbol": "hATOM",
+  "description": "Liquid staked ATOM",
+  "basket": [
+    { "validator": "<VALIDATOR_1>", "weight_bps": 10000 }
+  ],
+  "fee_bps": 0,
+  "fee_recipient": "<FEE_RECIPIENT>",
+  "operators": ["<OPERATOR_1>", "<OPERATOR_2>"],
+  "params": {
+    "max_validator_commission": "0.05",
+    "max_basket_size": null,
+    "imbalance": {
+      "lambda": "0.1",
+      "max_fee_bps": 500,
+      "max_rebate_bps": 100,
+      "budget_cap_bps": 100
+    },
+    "rebate_cooldown_s": 604800,
+    "unbonding_time_s": 1814400,
+    "release_floor_s": 12600,
+    "default_legs": 4,
+    "max_legs": 50
+  },
+  "initial_deposit": "1000000"
+}

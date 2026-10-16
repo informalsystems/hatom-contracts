@@ -1,0 +1,74 @@
+{
+  "delegation_responses": [
+    {
+      "delegation": {
+        "delegator_address": "cosmos1dao",
+        "validator_address": "cosmosvaloper1testa",
+        "shares": "1000000.000000000000000000"
+      },
+      "balance": {
+        "denom": "uatom",
+        "amount": "1000000"
+      }
+    },
+    {
+      "delegation": {
+        "delegator_address": "cosmos1dao",
+        "validator_address": "cosmosvaloper1testb",
+        "shares": "1000000.000000000000000000"
+      },
+      "balance": {
+        "denom": "uatom",
+        "amount": "1000000"
+      }
+    },
+    {
+      "delegation": {
+        "delegator_address": "cosmos1dao",
+        "validator_address": "cosmosvaloper1testc",
+        "shares": "1000000.000000000000000000"
+      },
+      "balance": {
+        "denom": "uatom",
+        "amount": "1000000"
+      }
+    },
+    {
+      "delegation": {
+        "delegator_address": "cosmos1dao",
+        "validator_address": "cosmosvaloper1testd",
+        "shares": "1500000.000000000000000000"
+      },
+      "balance": {
+        "denom": "uatom",
+        "amount": "1500000"
+      }
+    },
+    {
+      "delegation": {
+        "delegator_address": "cosmos1dao",
+        "validator_address": "cosmosvaloper1teste",
+        "shares": "500000.000000000000000000"
+      },
+      "balance": {
+        "denom": "uatom",
+        "amount": "500000"
+      }
+    },
+    {
+      "delegation": {
+        "delegator_address": "cosmos1dao",
+        "validator_address": "cosmosvaloper1testf",
+        "shares": "1000000.000000000000000000"
+      },
+      "balance": {
+        "denom": "uatom",
+        "amount": "1000000"
+      }
+    }
+  ],
+  "pagination": {
+    "next_key": null,
+    "total": "6"
+  }
+}

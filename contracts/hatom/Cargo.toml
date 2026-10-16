@@ -1,0 +1,30 @@
+[package]
+name = "hatom"
+description = "A liquid staking token over a weighted list of Cosmos Hub validators (x/liquid, tokenfactory)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+library = []
+# The mocked chain's side of the validator query (`active_set::testing`), for the tests only.
+testing = []
+
+[dependencies]
+cosmwasm-std.workspace = true
+cosmwasm-schema.workspace = true
+cw-storage-plus.workspace = true
+cw-utils.workspace = true
+cw2.workspace = true
+prost.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json = "1"
+hatom = { path = ".", features = ["testing"] }
+cw2 = "2.0"

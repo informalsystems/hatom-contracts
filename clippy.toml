@@ -1,0 +1,2 @@
+# The contracts build with cosmwasm/optimizer:0.17.0 (rustc 1.86): no lint suggestions past it.
+msrv = "1.86"

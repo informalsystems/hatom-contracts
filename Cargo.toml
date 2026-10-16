@@ -1,0 +1,42 @@
+[workspace]
+members = ["contracts/hatom"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+cosmwasm-std = { version = "2.2", features = ["cosmwasm_2_0", "staking"] }
+cosmwasm-schema = "2.2"
+cw-storage-plus = "2.0"
+cw-utils = "2.0"
+cw2 = "2.0"
+prost = "0.13"
+serde = { version = "1", default-features = false, features = ["derive"] }
+thiserror = "2"
+
+[profile.release]
+opt-level = 3
+debug = false
+rpath = false
+lto = true
+debug-assertions = false
+codegen-units = 1
+panic = "abort"
+incremental = false
+# Overflow checks are on in every crate, the dependencies included: an overflowing `+`, `-` or `*`
+# anywhere stops the transaction.
+overflow-checks = true
+
+# Optimized for size, in every crate (the generic code, serde's deserializers above all, is
+# compiled in the crates that instantiate it and in the dependencies): it also keeps the handlers
+# under the 64-locals margin of scripts/check-wasm.sh (at opt-level 3, `mint_native`,
+# `instantiate` and `compound` inline past it). The execution-gas cost is small next to storage
+# and query gas.
+[profile.release.package."*"]
+opt-level = "z"
+
+[profile.release.package.hatom]
+opt-level = "z"

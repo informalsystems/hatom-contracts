@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# A stand-in for gaiad in scripts/test-basket-from-delegations.sh: answers from the files beside it.
+here=$(cd "$(dirname "$0")" && pwd)
+case "$*" in
+  *"staking delegations"*) cat "$here/${DELEGATIONS_FIXTURE:-delegations.json}" ;;
+  *"staking validators"*) cat "$here/validators.json" ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
