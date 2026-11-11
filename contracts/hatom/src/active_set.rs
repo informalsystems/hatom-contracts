@@ -1176,27 +1176,48 @@ mod tests {
     /// gRPC query, a Stargate one, or the native query of one validator (its commission whatever
     /// its status: not a reading of the active set).
     ///
-    /// What is scanned: every line of every source file of the crate but the comment lines and the
-    /// test modules (the mocks answer the queries). A line with code and a `//` (a string's, a
-    /// trailing comment's) is scanned whole; a module is cut from its head to its closing brace, so
-    /// code after it is scanned.
+    /// The liquid gate, the workspace's other crate, makes none of these queries: it never reads
+    /// the active set itself, it goes through hATOM.
+    ///
+    /// What is scanned: every line of every source file of the crate and of the gate but the
+    /// comment lines and the test modules (the mocks answer the queries; the gate's are files of
+    /// their own, `testing.rs` and `testing_mocks.rs`, declared under `#[cfg(test)]`). A line with
+    /// code and a `//` (a string's, a trailing comment's) is scanned whole; a module is cut from
+    /// its head to its closing brace, so code after it is scanned.
     #[test]
     fn one_reader_of_the_active_set() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        // The workspace is this crate alone.
+        // The workspace is this crate and the liquid gate.
         let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
         assert!(
-            manifest.contains("members = [\"contracts/hatom\"]"),
+            manifest.contains("members = [\"contracts/hatom\", \"contracts/liquid-gate\"]"),
             "{manifest}"
         );
+        // The gate's test modules, files of their own: left out, once seen declared as tests.
+        let gate_lib =
+            std::fs::read_to_string(root.join("contracts/liquid-gate/src/lib.rs")).unwrap();
+        let gate_tests = ["testing", "testing_mocks"];
+        for m in gate_tests {
+            assert!(
+                gate_lib.contains(&format!("#[cfg(test)]\nmod {m};")),
+                "liquid-gate: `{m}` is not a test module"
+            );
+        }
         let mut files = vec![];
-        let mut dirs = vec![root.join("contracts/hatom/src")];
+        let mut dirs = vec![
+            root.join("contracts/hatom/src"),
+            root.join("contracts/liquid-gate/src"),
+        ];
         while let Some(d) = dirs.pop() {
             for e in std::fs::read_dir(&d).unwrap() {
                 let p = e.unwrap().path();
                 if p.is_dir() {
                     dirs.push(p);
-                } else if p.extension().is_some_and(|x| x == "rs") {
+                } else if p.extension().is_some_and(|x| x == "rs")
+                    && !gate_tests
+                        .iter()
+                        .any(|m| p == root.join(format!("contracts/liquid-gate/src/{m}.rs")))
+                {
                     files.push(p);
                 }
             }
@@ -1256,7 +1277,7 @@ mod tests {
                 let found = code.matches(needle).count();
                 let may = allowed
                     .iter()
-                    .find(|(file, _)| rel.ends_with(file))
+                    .find(|(file, _)| rel == format!("contracts/hatom/{file}"))
                     .map_or(0, |(_, n)| *n);
                 assert_eq!(found, may, "{rel}: `{needle}` {found} times (allowed: {may}): the active set is read by active_set::active_set alone");
                 seen += found;
