@@ -1,5 +1,5 @@
 [workspace]
-members = ["contracts/hatom"]
+members = ["contracts/hatom", "contracts/liquid-gate"]
 resolver = "2"
 
 [workspace.package]
@@ -14,6 +14,7 @@ cw-storage-plus = "2.0"
 cw-utils = "2.0"
 cw2 = "2.0"
 prost = "0.13"
+semver = "1"
 serde = { version = "1", default-features = false, features = ["derive"] }
 thiserror = "2"
 
@@ -34,9 +35,12 @@ overflow-checks = true
 # compiled in the crates that instantiate it and in the dependencies): it also keeps the handlers
 # under the 64-locals margin of scripts/check-wasm.sh (at opt-level 3, `mint_native`,
 # `instantiate` and `compound` inline past it). The execution-gas cost is small next to storage
-# and query gas.
+# and query gas. The liquid gate is built the same way and held to the same checks.
 [profile.release.package."*"]
 opt-level = "z"
 
 [profile.release.package.hatom]
+opt-level = "z"
+
+[profile.release.package.liquid-gate]
 opt-level = "z"

@@ -1,0 +1,26 @@
+[package]
+name = "liquid-gate"
+description = "The hATOM liquid gate: enter the Cosmos Hub Inflow ATOM vault with ATOM and leave it to ATOM"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+authors = ["arlai-mk"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+library = []
+
+[dependencies]
+cosmwasm-std.workspace = true
+cosmwasm-schema.workspace = true
+cw-storage-plus.workspace = true
+cw-utils.workspace = true
+cw2.workspace = true
+prost.workspace = true
+semver.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+hatom = { path = "../hatom", features = ["library"] }

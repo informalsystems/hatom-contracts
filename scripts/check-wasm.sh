@@ -7,10 +7,10 @@
 # - size ≤ MAX_BYTES (the Hub's 1,677,722 B since gaia v27.6, less one: the gzip reader's
 #   off-by-one).
 # With a name section (a debug build), it names the worst functions.
-#   scripts/check-wasm.sh [file.wasm ...]     (default: artifacts/hatom.wasm)
+#   scripts/check-wasm.sh [file.wasm ...]     (default: artifacts/hatom.wasm artifacts/liquid_gate.wasm)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $# -gt 0 ]] || set -- artifacts/hatom.wasm
+[[ $# -gt 0 ]] || set -- artifacts/hatom.wasm artifacts/liquid_gate.wasm
 MAX_LOCALS=${MAX_LOCALS:-64} MAX_TOTAL_LOCALS=${MAX_TOTAL_LOCALS:-10000} MAX_BYTES=${MAX_BYTES:-1677721} python3 - "$@" <<'PY'
 import os, sys
 
