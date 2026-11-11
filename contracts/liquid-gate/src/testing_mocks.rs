@@ -9,14 +9,15 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
-use crate::interface::inflow_control_center::{
+use crate::interface::inflow_control_center::vendored::{
     Config as CcConfig, ConfigResponse as CcConfigResponse, PoolInfoResponse as CcPoolInfo,
-    QueryMsg as CcQueryMsg,
 };
-use crate::interface::inflow_vault::{
-    Config as VaultConfig, ConfigResponse as VaultConfigResponse, ExecuteMsg as VaultExecuteMsg,
-    QueryMsg as VaultQueryMsg, WithdrawalQueueInfo, WithdrawalQueueInfoResponse,
+use crate::interface::inflow_control_center::QueryMsg as CcQueryMsg;
+use crate::interface::inflow_vault::vendored::{
+    Config as VaultConfig, ConfigResponse as VaultConfigResponse, WithdrawalQueueInfo,
+    WithdrawalQueueInfoResponse,
 };
+use crate::interface::inflow_vault::{ExecuteMsg as VaultExecuteMsg, QueryMsg as VaultQueryMsg};
 use cosmwasm_std::testing::{mock_env, MockApi, MockStorage};
 use cosmwasm_std::{
     from_json, to_json_binary, Addr, AllDelegationsResponse, BalanceResponse, BankMsg, BankQuery,
@@ -30,12 +31,14 @@ use serde::de::DeserializeOwned;
 
 use crate::chain::{self, proto};
 use crate::contract;
-use crate::hatom::{
-    Allocation, BurnResult, BurnSimulation, HatomConfig, HatomExecuteMsg, HatomQueryMsg,
-    MintResult, MintSimulation, RateResponse, RateValue,
-};
+use crate::hatom::{HatomExecuteMsg, HatomQueryMsg, RateValue};
 use crate::msg::{ExecuteMsg, InstantiateMsg, QueryMsg, Settings};
-use hatom::msg::{ImbalanceParams, Params as HatomParams};
+// The mocked hATOM answers with hATOM's own types; the gate parses them into its own.
+use hatom::msg::{
+    Allocation, BurnResult, BurnSimulation, ImbalanceParams, MintResult, MintSimulation,
+    Params as HatomParams, RateResponse,
+};
+use hatom::state::Config as HatomConfig;
 
 pub const BOND: &str = "uatom";
 pub const HATOM: &str = "factory/hatom/uhatom";
@@ -157,7 +160,14 @@ impl World {
     }
 
     fn hatom_value(&self, amount: u128) -> u128 {
-        self.rate().value_of(Uint128::new(amount)).u128()
+        // The gate's own reading of the rate.
+        let r = self.rate();
+        crate::hatom::RateResponse {
+            supply: r.supply,
+            holders_value: r.holders_value,
+        }
+        .value_of(Uint128::new(amount))
+        .u128()
     }
 
     fn simulate_burn(&self, amount: u128) -> Result<BurnSimulation, String> {
@@ -558,7 +568,7 @@ impl World {
 
 /// hATOM's own `Config` answer (the gate reads `denom` and `paused`), with the other fields at
 /// values hATOM accepts.
-fn hatom_config(paused: bool) -> HatomConfig {
+pub fn hatom_config(paused: bool) -> HatomConfig {
     HatomConfig {
         denom: HATOM.to_string(),
         admin: Addr::unchecked("hatom-admin"),
@@ -889,4 +899,29 @@ impl App {
             m => Err(format!("unsupported message {m:?}")),
         }
     }
+}
+
+/// A contract's answer as JSON (from its own type), parsed by the gate as it is and with an
+/// unknown field added at the top level and in each nested object: the same values. Returns them.
+pub fn tolerant<T: DeserializeOwned + PartialEq + std::fmt::Debug>(
+    real: &impl serde::Serialize,
+) -> T {
+    fn add_unknown(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(m) => {
+                m.values_mut().for_each(add_unknown);
+                m.insert("field_added_later".into(), serde_json::json!({ "x": 1 }));
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(add_unknown),
+            _ => {}
+        }
+    }
+    let current = serde_json::to_value(real).unwrap();
+    let parsed: T = from_json(serde_json::to_vec(&current).unwrap()).unwrap();
+    let mut extended = current.clone();
+    add_unknown(&mut extended);
+    assert_ne!(extended, current, "no object to add a field to");
+    let parsed_extended: T = from_json(serde_json::to_vec(&extended).unwrap()).unwrap();
+    assert_eq!(parsed, parsed_extended);
+    parsed
 }
