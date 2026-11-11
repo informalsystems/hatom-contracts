@@ -10,6 +10,8 @@
 # PORT_OFFSET (default 0, the usual ports): added to every port, so a second throwaway chain can run
 # beside the first. The home's client.toml points the CLI at it, so scripts/lib.sh reaches the right
 # node with no extra flag.
+# UNBONDING_TIME (default 600s) and MAX_ENTRIES (default: gaia's, 7): the staking params, for the
+# liquid gate's long run (scripts/e2e-gate.sh, E2E_GATE_LONG=1); hATOM's e2e.sh uses the defaults.
 set -euo pipefail
 
 GAIAD=${GAIAD:-gaiad}
@@ -18,6 +20,8 @@ CHAIN_ID=${CHAIN_ID:-hatom-local-1}
 DENOM=uatom
 KR="--keyring-backend test --home $H"
 PORT_OFFSET=${PORT_OFFSET:-0}
+UNBONDING_TIME=${UNBONDING_TIME:-600s}
+MAX_ENTRIES=${MAX_ENTRIES:-}
 RPC_PORT=$((26657 + PORT_OFFSET)); API_PORT=$((1317 + PORT_OFFSET))
 GRPC_PORT=$((9090 + PORT_OFFSET)); P2P_PORT=$((26656 + PORT_OFFSET))
 
@@ -35,13 +39,14 @@ $GAIAD genesis gentx val 500000000000$DENOM --chain-id "$CHAIN_ID" $KR >/dev/nul
 $GAIAD genesis collect-gentxs --home "$H" >/dev/null 2>&1
 
 G="$H/config/genesis.json"
-jq '
+jq --arg ub "$UNBONDING_TIME" --arg me "$MAX_ENTRIES" '
   .app_state.wasm.params.code_upload_access.permission = "Everybody"
   | .app_state.wasm.params.instantiate_default_permission = "Everybody"
   | .app_state.tokenfactory.params.denom_creation_fee = [{"denom":"uatom","amount":"10000000"}]
   | .app_state.liquid.params.global_liquid_staking_cap = "0.250000000000000000"
   | .app_state.liquid.params.validator_liquid_staking_cap = "1.000000000000000000"
-  | .app_state.staking.params.unbonding_time = "600s"
+  | .app_state.staking.params.unbonding_time = $ub
+  | if $me == "" then . else .app_state.staking.params.max_entries = ($me | tonumber) end
   | .app_state.mint.params.inflation_min = "0.100000000000000000"
   | .app_state.mint.minter.inflation = "0.100000000000000000"
   | .app_state.feemarket.params.fee_denom = "uatom"
