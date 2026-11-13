@@ -4,7 +4,8 @@
 
 use cosmwasm_std::{Decimal256, Deps, Env, Order, StdResult, Timestamp, Uint128, Uint256};
 
-use crate::accrual::Valuation;
+use crate::accrual::{Lock, Valuation};
+use crate::compound::release_s;
 use crate::math::{Slot, BPS};
 use crate::msg::Params;
 use crate::state::{Accounting, Config, ValidatorState, BASKET};
@@ -24,12 +25,14 @@ pub struct Snapshot {
     pub idle: Uint128,
     pub unfeed: Uint128,
     pub supply: Uint128,
-    /// The imbalance budget as it counts now: capped at `budget_cap_bps` of the delegations
-    /// (anything above is already the holders').
+    /// The imbalance budget, at most `budget_cap_bps` of the delegations: the stored budget above
+    /// it is in `lock` (`cap_budget`).
     pub budget: Uint128,
     /// The fee rate on rewards not yet through the fee.
     pub fee_rate: Decimal256,
-    /// `Lk(now)`.
+    /// The lock with the budget's excess added: what an operation now stores.
+    pub lock: Lock,
+    /// `Lk(now)`, of `lock`.
     pub locked: Uint128,
     /// A jail record has served half the removal delay: rebates are off.
     pub record_pause: bool,
@@ -72,10 +75,24 @@ impl Snapshot {
     }
 }
 
-/// The budget as it counts at `now` (see `Snapshot::budget`).
-pub fn effective_budget(acc: &Accounting, delegated: Uint128, budget_cap_bps: u32) -> Uint128 {
-    acc.imbalance_budget
-        .min(delegated.multiply_ratio(budget_cap_bps, BPS))
+/// The stored budget above `budget_cap_bps` of `delegated` moves to the lock, released as a
+/// true-up is (`compound::release_s`); returns the budget and the lock after the move. The holders'
+/// value is the same before and after it (as with the whole stored budget subtracted), so a fall of
+/// the delegations (a burn, a slash) releases the excess to the holders over time, never at once.
+pub fn cap_budget(
+    acc: &Accounting,
+    delegated: Uint128,
+    p: &Params,
+    now: Timestamp,
+) -> (Uint128, Lock) {
+    let cap = delegated.multiply_ratio(p.imbalance.budget_cap_bps, BPS);
+    let excess = acc.imbalance_budget.saturating_sub(cap);
+    let mut lock = acc.lock;
+
+    if !excess.is_zero() {
+        lock.add(now, excess, release_s(acc, p.release_floor_s, now));
+    }
+    (acc.imbalance_budget - excess, lock)
 }
 
 /// The snapshot now. `exclude_idle`: bond denom that arrived in `info.funds` and isn't part of
@@ -127,7 +144,7 @@ pub fn load(
     let unfeed = idle.saturating_sub(acc.last_idle_after_fees);
     let supply = deps.querier.query_supply(&cfg.denom)?.amount;
     let delegated: Uint128 = slots.iter().map(|s| s.amount).sum();
-    let budget = effective_budget(acc, delegated, cfg.params.imbalance.budget_cap_bps);
+    let (budget, lock) = cap_budget(acc, delegated, &cfg.params, now);
 
     Ok(Snapshot {
         bond_denom,
@@ -139,7 +156,8 @@ pub fn load(
         supply,
         budget,
         fee_rate: Decimal256::from_ratio(cfg.fee_bps, BPS),
-        locked: acc.lock.remaining(now),
+        lock,
+        locked: lock.remaining(now),
         record_pause,
         hold_until,
     })

@@ -102,6 +102,7 @@ pub fn mint_native(
     let params = &cfg.params;
     let mut acc = ACCOUNTING.load(deps.storage)?;
     acc.imbalance_budget = snap.budget;
+    acc.lock = snap.lock;
 
     // New stake goes to the mintable validators, and rebates are off while a weighted one is not.
     let mintable = mintable_mask(&deps.querier, snap, params.max_validator_commission)?;
@@ -244,8 +245,10 @@ pub fn mint_from_lsm(
 
     let recipient = recipient_or_sender(deps.as_ref(), &info, recipient)?;
     let snap = valuation::load(deps.as_ref(), &env, &cfg, &acc, Uint128::zero())?;
-    // Budget above its cap is the holders' (`valuation::load`); the replies price from `acc`.
+    // The budget above its cap moves to the lock (`valuation::cap_budget`); the replies price
+    // from `acc`.
     acc.imbalance_budget = snap.budget;
+    acc.lock = snap.lock;
     ACCOUNTING.save(deps.storage, &acc)?;
 
     let me = env.contract.address.to_string();
@@ -319,6 +322,7 @@ pub fn burn(
     let lsd_amount = must_pay(&info, &cfg.denom)?;
     let snap = valuation::load(deps.as_ref(), &env, &cfg, &acc, Uint128::zero())?;
     acc.imbalance_budget = snap.budget;
+    acc.lock = snap.lock;
 
     let holders_value = snap.holders_value();
     let (plan, widened) = match &split {

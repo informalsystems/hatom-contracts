@@ -100,7 +100,8 @@ And by construction:
 - **Imbalance fee path independence**: the penalty is the exact increase of
   `Φ = λ · Σ (x_i − w_i·T)² / T`; rebates are only ever reduced (by the per-operation cap, the
   budget, or a pause), so no sequence of operations takes more than the budget gives; the budget
-  is filled by penalties only and capped (`budget_cap_bps`, the excess is the holders').
+  is filled by penalties only and capped (`budget_cap_bps`; the excess is the holders', released
+  through the lock, §5).
 - **Exits are never refused for their imbalance fee** (`quote::plan_exit` widens the plan; a split
   is charged its exact fee); a burn is refused only when the delegations it may take from cannot
   cover its fair payout (never a partial payout), or by the caller's `min_out` (§8: idle ATOM
@@ -116,10 +117,10 @@ And by construction:
 ## 5. The rate
 
 `holders_value = D + (idle − U) + U·(1 − f) − budget − Lk(now)`, with `D` the delegations, `U` the
-idle rewards not yet through the fee, `f = fee_bps / 10,000`, `budget` the imbalance budget as it
-counts (capped), `Lk` the locked surplus. Pending (unclaimed) rewards count 0 until the Compound
-that claims them. Every true-up (a Compound's gain, an auto-claim) is locked and released linearly
-over `max(release_floor_s, time since the last Compound)`; a later, shorter addition never
+idle rewards not yet through the fee, `f = fee_bps / 10,000`, `budget` the imbalance budget, `Lk`
+the locked surplus. Pending (unclaimed) rewards count 0 until the Compound that claims them. Every
+true-up (a Compound's gain, an auto-claim, the budget above its cap, §6) is locked and released
+linearly over `max(release_floor_s, time since the last Compound)`; a later, shorter addition never
 compresses a longer window. So the rate never jumps at a moment anyone can trigger, and a long gap
 between Compounds is released over the gap. An exiting holder is paid at this rate, so leaves
 behind the rewards not compounded yet and the part still locked (§8).
@@ -193,10 +194,14 @@ pool and 1,000 ATOM of default mints a day, the fee reaches about 17 bps after 9
 (`ImbalanceTooHigh`; pinned mints onto the other validators too, sooner), so the token takes no
 new ATOM until the admin acts. Exits are never refused for it.
 
-The cap, `budget_cap_bps`, is a share of the delegations. Above it, the excess counts for holders:
-the cap is applied at every reading, so the excess is released continuously as it appears and
-nothing builds up above it. Raising the cap later (a migration) could lower the rate (part of
-what holders count would go back into the pool); lowering it is harmless.
+The cap, `budget_cap_bps`, is a share of the delegations. Above it, the excess is the holders',
+released through the lock (§5): every reading moves it from the budget into the lock, which leaves
+the holders' value unchanged, and every operation stores the move, at its start and in its
+`AssertInvariants` (after its own change to the delegations and the budget). So a fall of the
+delegations, a large burn's or a slash's, lowers the cap without a jump of the rate that a mint
+before and a burn after could take: the excess reaches the holders in full over the release time.
+Nothing builds up above the cap. Raising the cap later (a migration) moves nothing back (what is
+locked stays locked); lowering it moves the new excess into the lock at the next reading.
 
 ## 7. Validators out of the bonded set
 
