@@ -302,7 +302,9 @@ pub struct BasketValidator {
     pub weight_bps: u32,
     /// Actual native delegation (tokens).
     pub delegated: Uint128,
-    /// What the contract's own accounting expects (≥ delegated; lower actual = slashed).
+    /// What the contract's own accounting expects: the delegation at the end of the last
+    /// operation. A difference since is the chain's (rounding dust above, a slash below), re-synced
+    /// at the start of the next operation.
     pub expected: Uint128,
     /// Set by `ReportJailed` while the validator is reported out of the bonded set, kept through
     /// probation.

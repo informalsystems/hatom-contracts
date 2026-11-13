@@ -453,10 +453,158 @@ fn a_slash_is_resynced() {
     c.mint(&alice, 10_000 * ATOM, None).unwrap();
     let r0 = c.rate();
 
+    let before = books(&c, 0).0;
     c.slash(0, 100);
-    // The next operation reports it (the drop is the chain's, before the operation).
+    // The next operation reports it at its start (the drop is the chain's, before the operation),
+    // and goes on.
     let res = c.mint(&alice, ATOM, Some(1)).unwrap();
     assert_eq!(attr(&res, "slashed_validator"), val(0));
+    assert_eq!(attr(&res, "slashed_amount"), (before / 100).to_string());
+    assert_ne!(attr(&res, "minted"), "0");
     assert!(c.rate() < r0);
+    assert_eq!(books(&c, 0).0, books(&c, 0).1);
+    c.check_invariants();
+}
+
+/// A validator's delegation and the contract's books for it (`expected`).
+fn books(c: &Chain, i: usize) -> (u128, u128) {
+    let b: hatom::msg::BasketResponse = c.q(QueryMsg::Basket {});
+    let v = b.validators.iter().find(|b| b.validator == val(i)).unwrap();
+    (v.delegated.u128(), v.expected.u128())
+}
+
+/// The rounding dust other delegators' unbonds and tokenizes leave on a validator whose
+/// tokens/shares ratio is not 1 raises the contract's delegation between operations, by any
+/// amount: every operation accepts it at its start, reports it and re-syncs the books, and the
+/// holders get it (no fee).
+#[test]
+fn dust_drift_is_accepted_at_the_start_of_every_operation() {
+    let mut c = chain3();
+    let alice = c.addr("alice");
+    c.mint(&alice, 10_000 * ATOM, None).unwrap();
+
+    let mut rate = c.rate();
+    let drift = |c: &mut Chain, i: usize| {
+        c.dust(i, 100);
+        assert_eq!(books(c, i).0, books(c, i).1 + 100);
+    };
+    let check = |c: &Chain, res: &cosmwasm_std::Response, i: usize, rate: &mut Decimal256| {
+        assert_eq!(attr(res, "drift_validator"), val(i));
+        assert_eq!(attr(res, "drift_amount"), "100");
+        assert!(!res.attributes.iter().any(|a| a.key == "slashed_validator"));
+        let (d, e) = books(c, i);
+        assert_eq!(d, e);
+        assert!(c.rate() >= *rate);
+        *rate = c.rate();
+        c.check_invariants();
+    };
+
+    drift(&mut c, 0);
+    c.advance(12_600);
+    let res = c.compound().unwrap();
+    check(&c, &res, 0, &mut rate);
+
+    drift(&mut c, 1);
+    let res = c.mint(&alice, ATOM, None).unwrap();
+    check(&c, &res, 1, &mut rate);
+
+    drift(&mut c, 2);
+    let res = c.burn(&alice, 100 * ATOM, None).unwrap();
+    check(&c, &res, 2, &mut rate);
+
+    drift(&mut c, 0);
+    let res = c.burn(&alice, 100 * ATOM, Some(0)).unwrap();
+    check(&c, &res, 0, &mut rate);
+
+    // `SetFee` charges the fee on `U` as an operation.
+    drift(&mut c, 1);
+    let fee_recipient = c.addr("fees").to_string();
+    let res = c
+        .admin(ExecuteMsg::SetFee {
+            fee_bps: 1_000,
+            fee_recipient,
+        })
+        .unwrap();
+    check(&c, &res, 1, &mut rate);
+
+    // Nothing changed since the last operation: nothing reported, nothing re-synced.
+    let res = c.mint(&alice, ATOM, None).unwrap();
+    assert!(!res.attributes.iter().any(|a| a.key == "drift_validator"));
+}
+
+/// `AssertInvariants` checks the operation's own changes against the chain, both ways: a
+/// delegation the chain books 3 units above or below what the operation sent reverts it.
+#[test]
+fn an_operations_own_delegations_are_checked_both_ways() {
+    let mut c = chain3();
+    let alice = c.addr("alice");
+    c.mint(&alice, 10_000 * ATOM, None).unwrap();
+
+    for (skew, word) in [(3, "above"), (-3, "below")] {
+        c.st.borrow_mut().delegate_skew = skew;
+        let e = c.mint(&alice, ATOM, Some(0)).unwrap_err();
+        assert!(e.contains(&format!("{word} the expected")), "{e}");
+
+        c.advance(12_600);
+        let e = c.compound().unwrap_err();
+        assert!(e.contains(&format!("{word} the expected")), "{e}");
+    }
+
+    // Within the rounding tolerance either way, and exact: accepted.
+    for skew in [2, -2, 0] {
+        c.st.borrow_mut().delegate_skew = skew;
+        c.mint(&alice, ATOM, Some(0)).unwrap();
+        assert_eq!(books(&c, 0).0, books(&c, 0).1);
+    }
+    c.check_invariants();
+}
+
+/// `SetBasket` keeps a removed validator by the chain's delegation, not the books: one holding
+/// dust the books don't show yet stays at weight 0 in the valuation, and a burn drains it to
+/// exactly 0 and drops it.
+#[test]
+fn a_removed_validator_holding_dust_stays_until_drained() {
+    let mut c = chain3();
+    let alice = c.addr("alice");
+    c.mint(&alice, 10_000 * ATOM, None).unwrap();
+
+    let two = |w0, w1| {
+        vec![
+            hatom::msg::BasketEntry {
+                validator: val(0),
+                weight_bps: w0,
+            },
+            hatom::msg::BasketEntry {
+                validator: val(1),
+                weight_bps: w1,
+            },
+        ]
+    };
+
+    // The chain holds a delegation to v2 its books show as 0 (as dust arrived since the books
+    // last read it would).
+    let held = books(&c, 2).0;
+    let mut s = hatom::state::BASKET.load(&c.deps.storage, &val(2)).unwrap();
+    s.expected = Uint128::zero();
+    hatom::state::BASKET
+        .save(&mut c.deps.storage, &val(2), &s)
+        .unwrap();
+    assert!(held > 0);
+
+    c.admin(ExecuteMsg::SetBasket {
+        basket: two(6_000, 4_000),
+    })
+    .unwrap();
+    let b: hatom::msg::BasketResponse = c.q(QueryMsg::Basket {});
+    let v2 = b.validators.iter().find(|v| v.validator == val(2)).unwrap();
+    assert_eq!((v2.weight_bps, v2.delegated.u128()), (0, held));
+
+    // The next operation re-syncs its books; the burn drains it by the chain's figure.
+    let res = c.burn(&alice, 4_000 * ATOM, None).unwrap();
+    assert_eq!(attr(&res, "drift_validator"), val(2));
+    assert_eq!(attr(&res, "drift_amount"), held.to_string());
+    let b: hatom::msg::BasketResponse = c.q(QueryMsg::Basket {});
+    assert!(b.validators.iter().all(|v| v.validator != val(2)));
+    assert_eq!(c.st.borrow().delegation(c.me.as_str(), &val(2)), 0);
     c.check_invariants();
 }

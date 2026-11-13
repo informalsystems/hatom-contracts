@@ -196,7 +196,7 @@ pub fn mint_from_native(
     let cfg = CONFIG.load(deps.storage)?;
     let acc = ACCOUNTING.load(deps.storage)?;
     let recipient = recipient_or_sender(deps.as_ref(), &info, recipient)?;
-    let snap = valuation::load(deps.as_ref(), &env, &cfg, &acc, amount)?;
+    let (snap, synced) = valuation::load_op(&mut deps, &env, &cfg, &acc, amount)?;
 
     let k = legs(&cfg.params, max_legs);
     let (res, minted) = mint_native(
@@ -211,7 +211,9 @@ pub fn mint_from_native(
     )?;
 
     ensure_min_out(minted, min_out)?;
-    Ok(res.add_attribute("action", "mint_from_native"))
+    Ok(res
+        .add_attribute("action", "mint_from_native")
+        .add_attributes(synced))
 }
 
 /// The caller's guard on what an operation pays out (`min_out`): refused under it, before or
@@ -243,7 +245,7 @@ pub fn mint_from_lsm(
     }
 
     let recipient = recipient_or_sender(deps.as_ref(), &info, recipient)?;
-    let snap = valuation::load(deps.as_ref(), &env, &cfg, &acc, Uint128::zero())?;
+    let (snap, synced) = valuation::load_op(&mut deps, &env, &cfg, &acc, Uint128::zero())?;
     // Budget above its cap is the holders' (`valuation::load`); the replies price from `acc`.
     acc.imbalance_budget = snap.budget;
     ACCOUNTING.save(deps.storage, &acc)?;
@@ -289,6 +291,7 @@ pub fn mint_from_lsm(
 
     Ok(Response::new()
         .add_attribute("action", "mint_from_lsm")
+        .add_attributes(synced)
         .add_attribute("recipient", &recipient)
         .add_submessages(submsgs)
         .add_message(assert_msg(
@@ -317,7 +320,7 @@ pub fn burn(
 
     let mut acc = ACCOUNTING.load(deps.storage)?;
     let lsd_amount = must_pay(&info, &cfg.denom)?;
-    let snap = valuation::load(deps.as_ref(), &env, &cfg, &acc, Uint128::zero())?;
+    let (snap, synced) = valuation::load_op(&mut deps, &env, &cfg, &acc, Uint128::zero())?;
     acc.imbalance_budget = snap.budget;
 
     let holders_value = snap.holders_value();
@@ -405,6 +408,7 @@ pub fn burn(
     }
     Ok(res
         .add_attribute("action", "burn")
+        .add_attributes(synced)
         .add_attribute("burned", lsd_amount)
         .add_attribute("value", value)
         .add_attribute("imbalance_fee", penalty)

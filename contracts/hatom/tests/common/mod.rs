@@ -101,6 +101,9 @@ pub struct State {
     pub set_queries: std::cell::Cell<u32>,
     /// The chain refuses `MsgTokenizeShares` (x/liquid gone, or a liquid cap full).
     pub tokenize_down: bool,
+    /// Added to every delegation the contract makes, beyond the amount it sends: a chain whose
+    /// delegation differs from what the contract books.
+    pub delegate_skew: i128,
     pub share_seq: u64,
     /// Each tokenize-share record's owner, by its share denom (`tokenized_share_owner`).
     pub share_owners: BTreeMap<String, String>,
@@ -539,6 +542,20 @@ impl Chain {
         }
     }
 
+    /// Add `x` to the contract's delegation to validator `v`: its share of the rounding dust
+    /// other delegators' unbonds, tokenizes and redelegations leave on a validator whose
+    /// tokens/shares ratio is not 1.
+    pub fn dust(&mut self, v: usize, x: u128) {
+        let me = self.me.to_string();
+
+        *self
+            .st
+            .borrow_mut()
+            .delegations
+            .entry((me, val(v)))
+            .or_default() += x;
+    }
+
     pub fn q<R: serde::de::DeserializeOwned>(&self, msg: QueryMsg) -> R {
         self.try_q(msg).unwrap()
     }
@@ -709,9 +726,13 @@ impl Chain {
                 }
                 s.claim(&me, validator);
                 s.sub(&me, BOND, amount.amount.u128())?;
-                *s.delegations
+                let skew = s.delegate_skew;
+                let d = s
+                    .delegations
                     .entry((me.clone(), validator.clone()))
-                    .or_default() += amount.amount.u128();
+                    .or_default();
+
+                *d = (*d as i128 + amount.amount.u128() as i128 + skew) as u128;
                 Ok(vec![])
             }
             CosmosMsg::Distribution(DistributionMsg::WithdrawDelegatorReward { validator }) => {

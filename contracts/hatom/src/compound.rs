@@ -89,7 +89,7 @@ pub fn compound(mut deps: DepsMut, env: Env) -> Result<Response, ContractError> 
     let cfg = CONFIG.load(deps.storage)?;
     let mut acc = ACCOUNTING.load(deps.storage)?;
     let p = &cfg.params;
-    let snap = valuation::load(deps.as_ref(), &env, &cfg, &acc, Uint128::zero())?;
+    let (snap, synced) = valuation::load_op(&mut deps, &env, &cfg, &acc, Uint128::zero())?;
     let value_before = snap.holders_value();
     let n = snap.validators.len();
 
@@ -238,6 +238,7 @@ pub fn compound(mut deps: DepsMut, env: Env) -> Result<Response, ContractError> 
 
     Ok(Response::new()
         .add_attribute("action", "compound")
+        .add_attributes(synced)
         .add_attributes(jail_probation.into_iter().map(|v| ("jail_probation", v)))
         .add_attributes(jail_cleared.into_iter().map(|v| ("jail_cleared", v)))
         .add_attributes(jail_resumed.into_iter().map(|v| ("jail_resumed", v)))
@@ -302,7 +303,7 @@ pub fn settle_fee(mut deps: DepsMut, env: &Env, cfg: &Config) -> Result<Response
     begin_op(&mut deps)?;
 
     let mut acc = ACCOUNTING.load(deps.storage)?;
-    let snap = valuation::load(deps.as_ref(), env, cfg, &acc, Uint128::zero())?;
+    let (snap, synced) = valuation::load_op(&mut deps, env, cfg, &acc, Uint128::zero())?;
     let value_before = snap.holders_value();
     let fee_value = snap.unfeed.multiply_ratio(cfg.fee_bps, BPS);
 
@@ -319,6 +320,7 @@ pub fn settle_fee(mut deps: DepsMut, env: &Env, cfg: &Config) -> Result<Response
     ACCOUNTING.save(deps.storage, &acc)?;
 
     let mut res = Response::new()
+        .add_attributes(synced)
         .add_attribute("fee", fee_value)
         .add_attribute("fee_minted", fee_minted);
 
@@ -389,7 +391,10 @@ pub fn assert_invariants(
         }
     }
 
-    // 3. Per validator: actual <= expected (+ rounding); lower means a slash. Re-sync.
+    // 3. Per validator: the books are the chain's delegation at the operation's start
+    // (`valuation::load_op`) plus the operation's own changes, so the delegation now matches them
+    // within rounding, either way (nothing outside the operation runs in between: a slash is seen
+    // at the start of the next one). Re-sync.
     let tol = Uint128::new(2);
     for (i, v) in snap.validators.iter().enumerate() {
         let actual = snap.slots[i].amount;
@@ -402,9 +407,9 @@ pub fn assert_invariants(
         }
 
         if actual + tol < expected {
-            res = res
-                .add_attribute("slashed_validator", v)
-                .add_attribute("slashed_amount", expected - actual);
+            return Err(ContractError::Invariant(format!(
+                "delegation to {v} is {actual}, below the expected {expected}"
+            )));
         }
 
         if actual != expected {

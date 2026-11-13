@@ -14,7 +14,7 @@ one fee on rewards. One CosmWasm contract on the Hub's `x/liquid` and tokenfacto
 |---|---|
 | `contracts/hatom/src` | The contract: `contract.rs` (entry points, roles, the basket), `ops.rs` (mints, burns), `compound.rs` (Compound, AssertInvariants), `jail.rs` (ReportJailed), `query.rs` (queries, simulations); the pricing (`pricing.rs`, `quote.rs`, `math.rs`), the valuation (`valuation.rs`, `accrual.rs`), the bonded-set reader (`active_set.rs`), the Hub's messages (`chain.rs`, `proto.rs`) |
 | `contracts/hatom/tests` | Flow and property tests on a mocked chain (`tests/common`) |
-| `scripts/` | `build.sh` (the optimized wasm, checked by `check-wasm.sh`), `check.sh` (the standing checks), `localnet.sh` (a throwaway gaiad chain), `e2e.sh` (end-to-end on it) |
+| `scripts/` | `build.sh` (the optimized wasm, checked by `check-wasm.sh`), `check.sh` (the standing checks), `localnet.sh` (a throwaway gaiad chain), `e2e.sh` (end-to-end on it), `e2e-dust.sh` (the rounding dust of a slashed validator, end-to-end on a chain of its own) |
 
 ## Build and test
 

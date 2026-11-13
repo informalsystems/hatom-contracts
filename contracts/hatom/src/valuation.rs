@@ -2,7 +2,9 @@
 //! supply and storage. No rewards query: pending rewards count from the Compound that claims them
 //! (`accrual`).
 
-use cosmwasm_std::{Decimal256, Deps, Env, Order, StdResult, Timestamp, Uint128, Uint256};
+use cosmwasm_std::{
+    Attribute, Decimal256, Deps, DepsMut, Env, Order, StdResult, Timestamp, Uint128, Uint256,
+};
 
 use crate::accrual::Valuation;
 use crate::math::{Slot, BPS};
@@ -87,6 +89,61 @@ pub fn load(
     acc: &Accounting,
     exclude_idle: Uint128,
 ) -> StdResult<Snapshot> {
+    Ok(read(deps, env, cfg, acc, exclude_idle)?.0)
+}
+
+/// The snapshot at the start of an operation, with every validator's books (`expected`) re-synced
+/// to the chain's delegation it read: what changed since the last operation is the chain's, not
+/// the contract's. A rise (rounding dust of other delegators' unbonds, tokenizes and redelegations
+/// on a validator whose tokens/shares ratio is not 1) is accepted whatever its size
+/// (`drift_validator`, `drift_amount`); a fall is a slash (`slashed_validator`, `slashed_amount`).
+/// The value already counts the chain's delegation: the books change, not the price. Only a
+/// record that differs is written. `AssertInvariants` then checks the operation's own changes
+/// against these figures.
+pub fn load_op(
+    deps: &mut DepsMut,
+    env: &Env,
+    cfg: &Config,
+    acc: &Accounting,
+    exclude_idle: Uint128,
+) -> StdResult<(Snapshot, Vec<Attribute>)> {
+    let (mut snap, states) = read(deps.as_ref(), env, cfg, acc, exclude_idle)?;
+    let mut attrs = vec![];
+
+    for (i, mut state) in states.into_iter().enumerate() {
+        let (actual, books) = (snap.slots[i].amount, snap.expected[i]);
+        if actual == books {
+            continue;
+        }
+
+        let v = &snap.validators[i];
+        if actual > books {
+            attrs.push(Attribute::new("drift_validator", v));
+            attrs.push(Attribute::new("drift_amount", (actual - books).to_string()));
+        } else {
+            attrs.push(Attribute::new("slashed_validator", v));
+            attrs.push(Attribute::new(
+                "slashed_amount",
+                (books - actual).to_string(),
+            ));
+        }
+
+        state.expected = actual;
+        BASKET.save(deps.storage, v, &state)?;
+        snap.expected[i] = actual;
+    }
+
+    Ok((snap, attrs))
+}
+
+/// The snapshot, with the basket's records in its order.
+fn read(
+    deps: Deps,
+    env: &Env,
+    cfg: &Config,
+    acc: &Accounting,
+    exclude_idle: Uint128,
+) -> StdResult<(Snapshot, Vec<ValidatorState>)> {
     let me = &env.contract.address;
     let now = env.block.time;
     let basket = BASKET
@@ -103,7 +160,7 @@ pub fn load(
         .collect();
 
     let clock = Clock::of(&cfg.params);
-    let (mut validators, mut slots, mut expected) = (vec![], vec![], vec![]);
+    let (mut validators, mut slots, mut expected, mut states) = (vec![], vec![], vec![], vec![]);
     let mut record_pause = false;
     let mut hold_until: Option<Timestamp> = None;
 
@@ -116,6 +173,7 @@ pub fn load(
         });
         expected.push(state.expected);
         validators.push(validator);
+        states.push(state);
     }
 
     let idle = deps
@@ -129,7 +187,7 @@ pub fn load(
     let delegated: Uint128 = slots.iter().map(|s| s.amount).sum();
     let budget = effective_budget(acc, delegated, cfg.params.imbalance.budget_cap_bps);
 
-    Ok(Snapshot {
+    let snap = Snapshot {
         bond_denom,
         validators,
         slots,
@@ -142,7 +200,9 @@ pub fn load(
         locked: acc.lock.remaining(now),
         record_pause,
         hold_until,
-    })
+    };
+
+    Ok((snap, states))
 }
 
 // ---------------------------------------------------------------------------
