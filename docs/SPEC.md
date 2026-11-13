@@ -87,7 +87,9 @@ whole transaction reverting otherwise:
 2. **Auto-claims**: the idle increase since the operation's start (rewards its delegation changes
    claimed) is locked at its holders' share, never shown at once.
 3. **Delegations**: each delegation matches what the contract expects within 2 units of rounding,
-   either way, and is re-synced. Weight-0 validators are dropped once drained. What the contract
+   either way, and 1 more upward per LSM share of the validator the operation redeemed (each
+   redeem's unbond truncates and leaves a fraction of a unit in a validator whose tokens/shares
+   ratio is not 1, part of it the contract's), and is re-synced. Weight-0 validators are dropped once drained. What the contract
    expects is the chain's delegation at the operation's start plus the operation's own changes:
    every operation (mints, burns, Compound, `SetFee`'s fee charge) first re-syncs each
    validator's books to the chain's delegation in its snapshot. A rise since the last operation

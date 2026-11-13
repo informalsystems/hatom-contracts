@@ -360,6 +360,55 @@ fn a_multi_share_deposit_is_priced_once() {
     c.check_invariants();
 }
 
+/// A `MintFromLsm` of `n` shares of v0, 10 units each.
+fn deposit_shares(c: &mut Chain, who: &cosmwasm_std::Addr, n: u64) -> ExecResult {
+    let funds: Vec<Coin> = (0..n)
+        .map(|k| {
+            let d = format!("{}/{}", val(0), 950 + k);
+            c.give(who, &d, 10 * ATOM);
+            Coin::new(10 * ATOM, d)
+        })
+        .collect();
+    c.exec(
+        who,
+        &funds,
+        ExecuteMsg::MintFromLsm {
+            recipient: None,
+            min_out: None,
+        },
+    )
+}
+
+/// On a validator whose tokens/shares ratio is not 1, each redeem leaves the contract up to 1
+/// above the reply's amount it books (its part of the fraction the redeem's unbond truncates):
+/// `AssertInvariants` allows 1 more upward per share redeemed, so a deposit of many shares of one
+/// validator succeeds; anything beyond still reverts.
+#[test]
+fn many_redeems_of_one_validator_are_within_the_tolerance() {
+    let mut c = chain3();
+    let alice = c.addr("alice");
+    c.mint(&alice, 10_000 * ATOM, None).unwrap();
+
+    c.st.borrow_mut().redeem_dust = 1;
+    let res = deposit_shares(&mut c, &alice, 5).unwrap();
+    assert_ne!(attr(&res, "minted"), "0");
+    assert_eq!(books(&c, 0).0, books(&c, 0).1);
+    // The count is the operation's: the next one has the plain tolerance.
+    assert!(!hatom::state::REDEEMS.has(&c.deps.storage, &val(0)));
+    c.st.borrow_mut().delegate_skew = 3;
+    assert!(c
+        .mint(&alice, ATOM, Some(0))
+        .unwrap_err()
+        .contains("above the expected"));
+    c.st.borrow_mut().delegate_skew = 0;
+
+    // 5 shares, 2 each: 10 above, past 2 + 5.
+    c.st.borrow_mut().redeem_dust = 2;
+    let e = deposit_shares(&mut c, &alice, 5).unwrap_err();
+    assert!(e.contains("above the expected"), "{e}");
+    c.check_invariants();
+}
+
 /// A cycler who enters just before each Compound and exits a release window later gains at most
 /// a fraction of a bps per cycle.
 #[test]

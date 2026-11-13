@@ -25,7 +25,7 @@ use crate::error::ContractError;
 use crate::math::{allocate_addition, fee_shares, most_underweight_k, rate_not_decreased, BPS};
 use crate::msg::MIN_INITIAL_DEPOSIT;
 use crate::ops::{assert_msg, begin_op};
-use crate::state::{Accounting, Config, ACCOUNTING, BASKET, CONFIG, OP_GUARD};
+use crate::state::{Accounting, Config, ACCOUNTING, BASKET, CONFIG, OP_GUARD, REDEEMS};
 use crate::valuation::{self, Snapshot, HOLD_OPEN};
 
 /// Each validator's exact pending rewards (bond denom, floored), in the snapshot's order.
@@ -395,12 +395,25 @@ pub fn assert_invariants(
     // (`valuation::load_op`) plus the operation's own changes, so the delegation now matches them
     // within rounding, either way (nothing outside the operation runs in between: a slash is seen
     // at the start of the next one). Re-sync.
+    //
+    // Upward, 1 more per LSM share of the validator redeemed (`REDEEMS`): a redeem unbonds the
+    // share's record, which truncates and leaves a fraction of a unit in the validator when its
+    // tokens/shares ratio is not 1; the contract's part of it raises its delegation above the
+    // reply's amount it booked, by up to 1 per redeem. A `MintFromLsm` of 3 shares or more of
+    // one such validator could otherwise go past the tolerance.
     let tol = Uint128::new(2);
     for (i, v) in snap.validators.iter().enumerate() {
         let actual = snap.slots[i].amount;
 
         let expected = snap.expected[i];
-        if actual > expected + tol {
+        let redeems = match REDEEMS.may_load(deps.storage, v)? {
+            Some(n) => {
+                REDEEMS.remove(deps.storage, v);
+                n
+            }
+            None => 0,
+        };
+        if actual > expected + tol + Uint128::from(redeems) {
             return Err(ContractError::Invariant(format!(
                 "delegation to {v} is {actual}, above the expected {expected}"
             )));

@@ -104,6 +104,10 @@ pub struct State {
     /// Added to every delegation the contract makes, beyond the amount it sends: a chain whose
     /// delegation differs from what the contract books.
     pub delegate_skew: i128,
+    /// Added to the contract's delegation by every LSM redeem, beyond the reply's amount: its part
+    /// of the fraction of a unit the redeem's unbond leaves in a validator whose tokens/shares
+    /// ratio is not 1 (up to 1 on a real chain).
+    pub redeem_dust: u128,
     pub share_seq: u64,
     /// Each tokenize-share record's owner, by its share denom (`tokenized_share_owner`).
     pub share_owners: BTreeMap<String, String>,
@@ -857,9 +861,10 @@ impl Chain {
 
                 s.sub(&me, &c.denom, x)?;
                 s.claim(&me, v);
+                let dust = s.redeem_dust;
                 *s.delegations
                     .entry((me.clone(), v.to_string()))
-                    .or_default() += x;
+                    .or_default() += x + dust;
                 let resp = proto::MsgRedeemTokensForSharesResponse {
                     amount: Some(proto::Coin {
                         denom: BOND.into(),

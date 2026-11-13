@@ -18,7 +18,7 @@ use crate::proto;
 use crate::quote::{default_mint, ensure_mintable, legs, limits, plan_exit, plan_split};
 use crate::state::{
     Config, PendingMint, PendingRedeemed, ACCOUNTING, BASKET, BURN_OUT, CONFIG, OP_GUARD,
-    PENDING_MINT, PENDING_REDEEMED,
+    PENDING_MINT, PENDING_REDEEMED, REDEEMS,
 };
 use crate::valuation::{self, Snapshot};
 
@@ -475,6 +475,9 @@ fn on_redeemed(
         let mut s = s.ok_or_else(|| StdError::generic_err("missing validator"))?;
         s.expected += tokens;
         Ok(s)
+    })?;
+    REDEEMS.update(deps.storage, &validator, |n| -> StdResult<_> {
+        Ok(n.unwrap_or_default() + 1)
     })?;
 
     let mut pr = PENDING_REDEEMED.load(deps.storage)?;

@@ -115,3 +115,6 @@ pub const PENDING_MINT: Item<PendingMint> = Item::new("pending_mint");
 pub const PENDING_REDEEMED: Item<PendingRedeemed> = Item::new("pending_redeemed");
 /// LSM shares paid out by the burn in progress; returned as `data`, cleared by `AssertInvariants`.
 pub const BURN_OUT: Item<Vec<Coin>> = Item::new("burn_out");
+/// The LSM shares of each validator the `MintFromLsm` in progress redeemed; read and cleared by
+/// `AssertInvariants` (each widens that validator's upward rounding tolerance by 1).
+pub const REDEEMS: Map<&str, u32> = Map::new("redeems");
