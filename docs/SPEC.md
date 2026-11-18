@@ -248,11 +248,13 @@ Behaviours to know:
 - **Bank transfers of ATOM.** A plain bank transfer of ATOM to the contract raises the rate at
   once: it is not spread over time like rewards, so it can be front-run (mint before, burn
   after). Incentives should not be sent that way.
-- **The liquid staking caps.** On gaia v28, `x/liquid` counts only tokenized shares as liquid
+- **The liquid staking caps.** On gaia v29, `x/liquid` counts only tokenized shares as liquid
   staked: a tokenize adds to the count, a redeem subtracts, and ordinary delegations (the
   contract's included) don't count. Mints, LSM deposits and Compound never meet the caps; only a
   burn's tokenize does. If the Hub's global cap (25% of bonded ATOM) were ever reached, burns would
-  be refused, like every tokenization on the Hub. The per-validator cap is 100% on the Hub.
+  be refused, like every tokenization on the Hub: exits are unavailable while the cap is full, and
+  resume with no action from the contract once there is room again. The per-validator cap is 100%
+  on the Hub.
 - **Fee changes.** A new fee applies to rewards claimed from then on, including rewards that built
   up before the change but were not compounded yet.
 - **Exits and pending rewards.** An exiting holder is paid at the rate, which includes neither the
