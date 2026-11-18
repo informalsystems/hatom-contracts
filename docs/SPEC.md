@@ -222,6 +222,12 @@ between sightings counted at most `delay/28`. Once out for the delay (a third of
 `unbonding_time_s`), a report sets its weight to 0 and scales the others pro rata (rebate
 cooldown); once bonded for the probation (as long), the record clears.
 
+A gap counts for the state seen at the sighting that opens it: a gap that ends with the validator
+back in the set still counts as time out, and a gap that ends with it out counts as time on
+probation. So at each switch, up to the cap (6 hours on the Hub) can be counted for the wrong
+state: as time out when the validator was already back, or as time on probation when it was already
+out.
+
 ## 8. Trust and limits
 
 - The admin can pause every operation, exits included, for as long as it likes (only the admin
