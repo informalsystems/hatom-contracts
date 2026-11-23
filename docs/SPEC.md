@@ -38,7 +38,7 @@ units (6 decimals).
 | `imbalance.max_rebate_bps` | ≤ 500 | the largest rebate, per operation |
 | `imbalance.budget_cap_bps` | ≤ 1,000 | the rebate budget's cap, as a share of the delegations |
 | `rebate_cooldown_s` | ≤ 30 days | rebates off after a basket change or a jail removal, and the commission hold's length (§6; at 0 the hold lasts until the next Compound that sees the validator back under) |
-| `unbonding_time_s` | 1 s to 60 days | the chain's unbonding time: the jail removal delay is a third of it |
+| `unbonding_time_s` | 1 s to 60 days | a copy of the Hub's unbonding time, kept by the wasm admin (below): the jail removal delay is a third of it |
 | `release_floor_s` | 1 hour to 1 day | the least time a true-up is released over |
 | `default_legs`, `max_legs` | 1 ≤ default ≤ max ≤ 50 | the fan-out of a default mint, burn and Compound delegation; a caller's `max_legs` cap |
 
@@ -46,6 +46,12 @@ units (6 decimals).
 1,000,000 (1 ATOM): it is minted to the contract and stays there forever (§4, first depositor). A
 larger one reduces the rounding each later deposit can lose to a rate inflation (one unit of the
 LST at most). The funds sent pay the tokenfactory's denom creation fee and the deposit.
+
+`unbonding_time_s` is set by hand because a contract cannot query the x/staking params. It must
+mirror the Hub's `unbonding_time`: when a governance change to it passes, the wasm admin updates
+the param by a migration (the only way params change). Until then the jail removal delay and the
+probation drift: too short if the Hub's unbonding time grew, too long if it shrank. If the staking
+params ever become queryable by contracts, it would be read from the chain instead.
 
 ## 3. Messages
 
@@ -234,7 +240,7 @@ if the chain refuses the path, the whole set once):
 `ReportJailed` (anyone) only keeps the bookkeeping that removes a validator: a record with two
 clocks (time out, time back on probation), fed by sightings (reports and Compounds), each gap
 between sightings counted at most `delay/28`. Once out for the delay (a third of
-`unbonding_time_s`), a report sets its weight to 0 and scales the others pro rata (rebate
+`unbonding_time_s`, the admin-kept copy of the Hub's unbonding time, §2), a report sets its weight to 0 and scales the others pro rata (rebate
 cooldown); once bonded for the probation (as long), the record clears.
 
 ## 8. Trust and limits
@@ -257,11 +263,13 @@ Behaviours to know:
 - **Bank transfers of ATOM.** A plain bank transfer of ATOM to the contract raises the rate at
   once: it is not spread over time like rewards, so it can be front-run (mint before, burn
   after). Incentives should not be sent that way.
-- **The liquid staking caps.** On gaia v28, `x/liquid` counts only tokenized shares as liquid
+- **The liquid staking caps.** On gaia v29, `x/liquid` counts only tokenized shares as liquid
   staked: a tokenize adds to the count, a redeem subtracts, and ordinary delegations (the
   contract's included) don't count. Mints, LSM deposits and Compound never meet the caps; only a
   burn's tokenize does. If the Hub's global cap (25% of bonded ATOM) were ever reached, burns would
-  be refused, like every tokenization on the Hub. The per-validator cap is 100% on the Hub.
+  be refused, like every tokenization on the Hub: exits are unavailable while the cap is full, and
+  resume with no action from the contract once there is room again. The per-validator cap is 100%
+  on the Hub.
 - **Fee changes.** A new fee applies to rewards claimed from then on, including rewards that built
   up before the change but were not compounded yet.
 - **Exits and pending rewards.** An exiting holder is paid at the rate, which includes neither the

@@ -56,8 +56,11 @@ pub struct Params {
     /// Compound that sees a weighted validator back at or under the commission maximum once a
     /// Compound has seen it above (the commission hold; at most 30 days).
     pub rebate_cooldown_s: u64,
-    /// The chain's unbonding time (contracts can't read the staking params): a jailed
-    /// validator is removed after a third of it out of the bonded set. 1 s to 60 days.
+    /// A copy of the Hub's unbonding time, set by hand since contracts can't read the staking
+    /// params: a jailed validator is removed after a third of it out of the bonded set. The wasm
+    /// admin keeps it in sync by a migration when a governance change to the Hub's unbonding time
+    /// passes; until then the delay is too short if the unbonding time grew, too long if it
+    /// shrank. 1 s to 60 days.
     pub unbonding_time_s: u64,
     /// The least time a true-up is released over (`compound::release_s`): 1 hour to 1 day.
     pub release_floor_s: u64,
