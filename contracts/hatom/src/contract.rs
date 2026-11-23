@@ -72,7 +72,13 @@ pub fn instantiate(
             lock: Lock::default(),
         },
     )?;
-    set_basket(deps.storage, &deps.querier, &cfg.params, msg.basket.clone())?;
+    set_basket(
+        deps.storage,
+        &deps.querier,
+        &env.contract.address,
+        &cfg.params,
+        msg.basket.clone(),
+    )?;
 
     // The deposit, water-filled over the basket by weight (every entry was found bonded).
     let slots: Vec<Slot> = msg
@@ -283,7 +289,13 @@ pub fn execute(
                 .rebates_paused_until
                 .max(env.block.time.plus_seconds(cfg.params.rebate_cooldown_s));
             ACCOUNTING.save(deps.storage, &acc)?;
-            set_basket(deps.storage, &deps.querier, &cfg.params, basket)?;
+            set_basket(
+                deps.storage,
+                &deps.querier,
+                &env.contract.address,
+                &cfg.params,
+                basket,
+            )?;
 
             Ok(Response::new()
                 .add_attribute("action", "set_basket")
@@ -380,6 +392,7 @@ fn validate_all(deps: Deps, addrs: &[String]) -> StdResult<Vec<Addr>> {
 pub fn set_basket(
     storage: &mut dyn cosmwasm_std::Storage,
     querier: &cosmwasm_std::QuerierWrapper,
+    me: &Addr,
     params: &Params,
     basket: Vec<BasketEntry>,
 ) -> Result<(), ContractError> {
@@ -426,17 +439,24 @@ pub fn set_basket(
         }
     }
 
-    // Existing validators not in the new basket keep their delegation at weight 0 until drained.
-    // Jail reports are cleared: the new basket's validators are all bonded (checked above), and
-    // the ones left out are being removed anyway. A commission hold is cleared with the removal
-    // (the basket change's cooldown follows) and stays for a validator that stays in the basket: its
-    // cooldown still starts from the first Compound that sees it under the maximum.
+    // Existing validators not in the new basket keep their delegation at weight 0 until drained:
+    // the chain's delegation decides (the books are re-synced only at an operation's start, so a
+    // validator holding rounding dust stays in the valuation). Jail reports are cleared: the new
+    // basket's validators are all bonded (checked above), and the ones left out are being removed
+    // anyway. A commission hold is cleared with the removal (the basket change's cooldown follows)
+    // and stays for a validator that stays in the basket: its cooldown still starts from the first
+    // Compound that sees it under the maximum.
     let existing: Vec<(String, ValidatorState)> = BASKET
         .range(storage, None, None, Order::Ascending)
         .collect::<StdResult<_>>()?;
+    let held = if existing.iter().any(|(v, _)| !seen.contains(v)) {
+        delegated_to(querier, me)?
+    } else {
+        Default::default()
+    };
     for (v, mut s) in existing {
         if !seen.contains(&v) {
-            if s.expected.is_zero() {
+            if !held.contains(&v) {
                 BASKET.remove(storage, &v);
             } else {
                 s.weight_bps = 0;
@@ -456,6 +476,20 @@ pub fn set_basket(
     }
 
     Ok(())
+}
+
+/// The validators the contract holds a bond-denom delegation with, on the chain.
+fn delegated_to(
+    querier: &cosmwasm_std::QuerierWrapper,
+    me: &Addr,
+) -> StdResult<std::collections::HashSet<String>> {
+    let bond_denom = querier.query_bonded_denom()?;
+    Ok(querier
+        .query_all_delegations(me)?
+        .into_iter()
+        .filter(|d| d.amount.denom == bond_denom && !d.amount.amount.is_zero())
+        .map(|d| d.validator)
+        .collect())
 }
 
 // ---------------------------------------------------------------------------

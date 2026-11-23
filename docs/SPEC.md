@@ -62,7 +62,7 @@ and `ReportJailed` are refused, and so are the three simulations.
 | `Compound {}` | reads every validator's pending rewards (one `DelegationTotalRewards`), claims them all, takes `fee_bps` of them and of the idle rewards not yet through the fee (`U`), delegates the rest (less one unit per withdrawal, kept idle) to the `default_legs` most under-weight bonded validators at or under the commission maximum (none: the rewards stay idle, through the fee, until a Compound finds one), mints the fee to `fee_recipient`, locks the holders' gain (§5), records a jail sighting for each validator, and a sighting above the commission maximum for each weighted validator bonded above it (`above_max_seen_at`: the hold of §6 is open), and for each weighted one with an open sighting now bonded at or under it, the hold's end `rebate_cooldown_s` from now (`hold_until`, the sighting closed) |
 | `ReportJailed { validator }` | a sighting of a weighted validator in or out of the bonded set (§7) |
 | `Sweep { denom }` | sends the contract's whole balance of `denom` to the fee recipient; never the bond denom or the LST (rewards in other denoms included: §8) |
-| `SetBasket { basket }` | 1 to `max_basket_size` entries, weights > 0 summing to 10,000, each once, no uppercase letter, each bonded and at or under the commission maximum; validators left out keep their stake at weight 0 until burns drain it, their commission hold cleared; jail records cleared; a kept validator keeps its hold; rebates off for the cooldown (never shortened) |
+| `SetBasket { basket }` | 1 to `max_basket_size` entries, weights > 0 summing to 10,000, each once, no uppercase letter, each bonded and at or under the commission maximum; validators left out keep their stake at weight 0 until burns drain it (any delegation on the chain, rounding dust included, keeps one), their commission hold cleared; jail records cleared; a kept validator keeps its hold; rebates off for the cooldown (never shortened) |
 | `SetFee { fee_bps, fee_recipient }` | first charges the old fee on `U` (minted to the old recipient, closed by `AssertInvariants`), then sets both: the new fee applies to rewards claimed from then on (§8); the rate doesn't move |
 | `SetOperators { operators }` | replaces the list |
 | `TransferAdmin { admin }` / `AcceptAdmin {}` | two-step transfer; a new proposal replaces a pending one; the old admin keeps every right until the acceptance |
@@ -86,8 +86,18 @@ whole transaction reverting otherwise:
 1. **Supply**: the LST supply equals `minted − burned` (the contract's books).
 2. **Auto-claims**: the idle increase since the operation's start (rewards its delegation changes
    claimed) is locked at its holders' share, never shown at once.
-3. **Delegations**: each delegation is at most what the contract expects (+2 units of rounding);
-   lower is reported as a slash and re-synced. Weight-0 validators are dropped once drained.
+3. **Delegations**: each delegation matches what the contract expects within 2 units of rounding,
+   either way, and 1 more upward per LSM share of the validator the operation redeemed (each
+   redeem's unbond truncates and leaves a fraction of a unit in a validator whose tokens/shares
+   ratio is not 1, part of it the contract's), and is re-synced. Weight-0 validators are dropped once drained. What the contract
+   expects is the chain's delegation at the operation's start plus the operation's own changes:
+   every operation (mints, burns, Compound, `SetFee`'s fee charge) first re-syncs each
+   validator's books to the chain's delegation in its snapshot. A rise since the last operation
+   (the contract's share of the rounding dust other delegators' unbonds, tokenizes and
+   redelegations leave on a validator whose tokens/shares ratio is not 1) is accepted whatever
+   its size (`drift_validator`, `drift_amount`); a fall is a slash (`slashed_validator`,
+   `slashed_amount`). The value and the rate already count the chain's delegation, so neither
+   moves, and no fee is taken on the dust.
 4. **Rate**: the rate (holders' value / supply) never decreases for existing holders (tolerance:
    `2n + 2` units), except by a loss the lock could not cover (reported).
 5. **Dead shares**: the contract's own LST balance stays at least `MIN_INITIAL_DEPOSIT`.

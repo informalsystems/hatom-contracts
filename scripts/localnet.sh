@@ -6,6 +6,7 @@
 # code size) and lets contracts make the Hub's gRPC queries (staking Query/Validator).
 # GAIAD overrides it (e.g. v27.3.0: no locals check, 819,200 B, no gRPC).
 #   GAIAD=/path/to/gaiad LOCALNET_HOME=/tmp/hatom-localnet scripts/localnet.sh
+# LOCALNET_GENESIS: an extra jq filter applied to the genesis last.
 # Stop with: kill $(cat "$LOCALNET_HOME/gaiad.pid")
 # PORT_OFFSET (default 0, the usual ports): added to every port, so a second throwaway chain can run
 # beside the first. The home's client.toml points the CLI at it, so scripts/lib.sh reaches the right
@@ -50,6 +51,7 @@ jq '
   | .app_state.feemarket.state.base_gas_price = "0.005000000000000000"
   | .app_state.slashing.params.signed_blocks_window = "1000000"
 ' "$G" > "$G.tmp" && mv "$G.tmp" "$G"
+if [[ -n "${LOCALNET_GENESIS:-}" ]]; then jq "$LOCALNET_GENESIS" "$G" > "$G.tmp" && mv "$G.tmp" "$G"; fi
 
 # Fast blocks.
 sed -i.bak -e 's/^timeout_commit = .*/timeout_commit = "1s"/' \
