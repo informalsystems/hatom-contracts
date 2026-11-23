@@ -171,7 +171,7 @@ fn setup(weights: &[(usize, u32)], stake: [u128; 3]) -> T {
     t.sync();
     ACCOUNTING
         .update(t.deps.as_mut().storage, |mut a| -> StdResult<_> {
-            a.imbalance_budget = Uint128::new(1_000_000 * ATOM);
+            a.imbalance_budget = Uint128::new(stake.iter().sum::<u128>() / 100);
             Ok(a)
         })
         .unwrap();

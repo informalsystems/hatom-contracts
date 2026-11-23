@@ -128,7 +128,7 @@ pub fn compound(mut deps: DepsMut, env: Env) -> Result<Response, ContractError> 
         .saturating_sub(Uint256::from(snap.locked));
     let holders_after = total_after.saturating_sub(Uint256::from(fee_value));
 
-    let mut lock = acc.lock;
+    let mut lock = snap.lock;
     let uncovered = book(
         &mut lock,
         now,
@@ -316,6 +316,8 @@ pub fn settle_fee(mut deps: DepsMut, env: &Env, cfg: &Config) -> Result<Response
     let fee_minted = fee_shares(snap.supply, value_after, fee_value)?;
 
     acc.minted += fee_minted;
+    acc.imbalance_budget = snap.budget;
+    acc.lock = snap.lock;
     acc.last_idle_after_fees = snap.idle;
     ACCOUNTING.save(deps.storage, &acc)?;
 
@@ -357,6 +359,10 @@ pub fn assert_invariants(
     let mut acc: Accounting = ACCOUNTING.load(deps.storage)?;
     let mut snap = valuation::load(deps.as_ref(), &env, &cfg, &acc, Uint128::zero())?;
     OP_GUARD.remove(deps.storage);
+    // The budget above the cap of the delegations after the operation (a burn's, a penalty's)
+    // moves to the lock, as at an operation's start.
+    acc.imbalance_budget = snap.budget;
+    acc.lock = snap.lock;
 
     let mut res = Response::new().add_attribute("action", "assert_invariants");
 

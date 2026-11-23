@@ -657,3 +657,148 @@ fn a_removed_validator_holding_dust_stays_until_drained() {
     assert_eq!(c.st.borrow().delegation(c.me.as_str(), &val(2)), 0);
     c.check_invariants();
 }
+
+/// A whale's position in an equal basket, with the imbalance budget set at its cap (1% of the
+/// delegations), as penalties would have filled it.
+fn chain_at_cap() -> (Chain, cosmwasm_std::Addr) {
+    let mut c = Chain::new(4, &[2_500; 4]);
+    let whale = c.addr("whale");
+
+    c.mint(&whale, 1_000_000 * ATOM, None).unwrap();
+    let cap = c.state().delegated.multiply_ratio(100u128, 10_000u128);
+    set_budget(&mut c, cap);
+    (c, whale)
+}
+
+fn set_budget(c: &mut Chain, budget: Uint128) {
+    hatom::state::ACCOUNTING
+        .update(&mut c.deps.storage, |mut a| -> cosmwasm_std::StdResult<_> {
+            a.imbalance_budget = budget;
+            Ok(a)
+        })
+        .unwrap();
+}
+
+fn budget_and_lock(c: &Chain) -> (Uint128, hatom::accrual::Lock) {
+    let a = hatom::state::ACCOUNTING
+        .load(c.deps.as_ref().storage)
+        .unwrap();
+    (a.imbalance_budget, a.lock)
+}
+
+/// The budget at its cap and a burn of half the pool: the cap falls with the delegations, and the
+/// excess goes to the lock, released over the release time; the rate doesn't jump.
+#[test]
+fn a_capped_budget_is_released_through_the_lock_on_a_large_burn() {
+    let (mut c, whale) = chain_at_cap();
+    let s0 = c.state();
+    let r0 = c.rate();
+    assert!(s0.locked.is_zero());
+
+    let res = c.burn(&whale, c.lst(&whale) / 2, None).unwrap();
+    let fee: u128 = attr(&res, "imbalance_fee").parse().unwrap();
+    let rebate: u128 = attr(&res, "imbalance_rebate").parse().unwrap();
+    c.check_invariants();
+
+    // The budget is at the cap of the delegations left; the rest of it is locked.
+    let s1 = c.state();
+    let cap = s1.delegated.multiply_ratio(100u128, 10_000u128);
+    let excess = s0.imbalance_budget.u128() + fee - rebate - cap.u128();
+    assert!(excess > 4_000 * ATOM, "about half the budget: {excess}");
+    assert_eq!(s1.imbalance_budget, cap);
+    assert_eq!(s1.locked.u128(), excess);
+    let (budget, lock) = budget_and_lock(&c);
+    assert_eq!((budget, lock.locked.u128()), (cap, excess));
+
+    let r1 = c.rate();
+    assert!(r1 >= r0 && r1 - r0 < dec("0.000001"), "{r0} -> {r1}");
+
+    // Released linearly over the floor (12,600 s): half, then all.
+    c.advance(6_300);
+    let r2 = c.rate();
+    c.advance(6_300);
+    let r3 = c.rate();
+    let full = Decimal256::from_ratio(excess, s1.supply);
+    assert!(r2 > r1 && r3 > r2);
+    assert!(
+        r3 - r1 <= full && full - (r3 - r1) < dec("0.000001"),
+        "{r1} -> {r3}"
+    );
+    assert!(
+        (r2 - r1) * Decimal256::from_ratio(2u128, 1u128) <= r3 - r1 + dec("0.000001")
+            && (r2 - r1) * Decimal256::from_ratio(2u128, 1u128) + dec("0.000001") >= r3 - r1,
+        "linear: {r1} {r2} {r3}"
+    );
+}
+
+/// A mint before and a burn after the whale's burn, in the same block, gain nothing.
+#[test]
+fn no_sandwich_around_a_large_burn_at_the_cap() {
+    let (mut c, whale) = chain_at_cap();
+    let eve = c.addr("eve");
+    let half = c.lst(&whale) / 2;
+    let stake = 250_000 * ATOM;
+
+    c.mint(&eve, stake, None).unwrap();
+    c.burn(&whale, half, None).unwrap();
+    let res = c.burn(&eve, c.lst(&eve), None).unwrap();
+    c.check_invariants();
+
+    let out: u128 = attr(&res, "out").parse().unwrap();
+    assert!(out <= stake + 2, "the sandwich got {out} for {stake}");
+}
+
+/// The delegations fall outside an operation (a slash): no reading releases the excess at once,
+/// and the next operation moves it to the lock at its start.
+#[test]
+fn a_slash_moves_the_excess_at_the_next_operation() {
+    let (mut c, whale) = chain_at_cap();
+    let s0 = c.state();
+
+    c.slash(0, 1_000);
+    let s1 = c.state();
+    let slashed = s0.delegated - s1.delegated;
+    let cap = s1.delegated.multiply_ratio(100u128, 10_000u128);
+    let excess = s0.imbalance_budget - cap;
+    assert!(!excess.is_zero());
+
+    // The `Rate` query: the holders lose the slash, and nothing more is counted before the lock
+    // releases it.
+    let rate: hatom::msg::RateResponse = c.q(QueryMsg::Rate {});
+    assert_eq!(
+        rate.holders_value,
+        s0.holders_value - cosmwasm_std::Uint256::from(slashed)
+    );
+    assert_eq!((s1.imbalance_budget, s1.locked), (cap, excess));
+    // Nothing is stored before an operation.
+    assert_eq!(budget_and_lock(&c).0, s0.imbalance_budget);
+    assert!(budget_and_lock(&c).1.locked.is_zero());
+
+    // The next operation (a mint onto another validator) moves the excess at its start.
+    c.mint(&whale, ATOM, Some(1)).unwrap();
+    c.check_invariants();
+    let (budget, lock) = budget_and_lock(&c);
+    assert_eq!(lock.locked, excess);
+    assert_eq!(lock.locked_at.seconds(), T0);
+    assert_eq!(lock.locked_until.seconds(), T0 + 12_600);
+    assert!(budget <= c.state().delegated.multiply_ratio(100u128, 10_000u128));
+
+    c.advance(12_600);
+    assert!(c.state().locked.is_zero());
+}
+
+/// A budget below its cap: nothing moves.
+#[test]
+fn a_budget_below_its_cap_stays() {
+    let (mut c, whale) = chain_at_cap();
+    let budget = c.state().imbalance_budget.multiply_ratio(1u128, 4u128);
+    set_budget(&mut c, budget);
+
+    let res = c.burn(&whale, c.lst(&whale) / 2, None).unwrap();
+    let fee: u128 = attr(&res, "imbalance_fee").parse().unwrap();
+    let rebate: u128 = attr(&res, "imbalance_rebate").parse().unwrap();
+    let s = c.state();
+    assert!(s.locked.is_zero());
+    assert_eq!(s.imbalance_budget.u128(), budget.u128() + fee - rebate);
+    assert!(budget_and_lock(&c).1.locked.is_zero());
+}
