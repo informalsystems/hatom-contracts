@@ -4,8 +4,9 @@
 
 use cosmwasm_schema::cw_serde;
 use cosmwasm_std::{
-    from_json, to_json_binary, Addr, BankMsg, Coin, CosmosMsg, Deps, DepsMut, Env, MessageInfo,
-    Reply, Response, StakingMsg, StdError, StdResult, SubMsg, Uint128, Uint256, WasmMsg,
+    from_json, to_json_binary, Addr, Attribute, BankMsg, Coin, CosmosMsg, Deps, DepsMut, Env,
+    MessageInfo, Reply, Response, StakingMsg, StdError, StdResult, SubMsg, Uint128, Uint256,
+    WasmMsg,
 };
 use cw_utils::must_pay;
 
@@ -36,14 +37,41 @@ struct TokenizePayload {
     recipient: String,
 }
 
-/// Start an operation: none may be in progress.
-pub fn begin_op(deps: &mut DepsMut) -> Result<(), ContractError> {
+/// Start an operation: none may be in progress. The books then take in any LST burned outside
+/// the contract (`book_outside_burn`), before the operation reads them; returns its attribute, if
+/// any, for the operation's response.
+pub fn begin_op(deps: &mut DepsMut, cfg: &Config) -> Result<Vec<Attribute>, ContractError> {
     if OP_GUARD.exists(deps.storage) {
         return Err(ContractError::OpInProgress {});
     }
 
     OP_GUARD.save(deps.storage, &())?;
-    Ok(())
+    book_outside_burn(deps, &cfg.denom)
+}
+
+/// Books as burned the LST supply missing from `minted − burned`: units burned outside the
+/// contract. The supply check of `AssertInvariants` then holds again, and their value stays with
+/// the other holders (the rate divides by the supply). A supply above `minted − burned` is refused: only the contract mints
+/// its denom. Returns `outside_burned` with the amount booked, or nothing when the books match.
+pub fn book_outside_burn(deps: &mut DepsMut, denom: &str) -> Result<Vec<Attribute>, ContractError> {
+    let supply = deps.querier.query_supply(denom)?.amount;
+    let mut acc = ACCOUNTING.load(deps.storage)?;
+    let expected = acc.minted.checked_sub(acc.burned)?;
+
+    if supply > expected {
+        return Err(ContractError::Invariant(format!(
+            "supply {supply} above minted - burned {expected}"
+        )));
+    }
+
+    let gap = expected - supply;
+    if gap.is_zero() {
+        return Ok(vec![]);
+    }
+
+    acc.burned += gap;
+    ACCOUNTING.save(deps.storage, &acc)?;
+    Ok(vec![Attribute::new("outside_burned", gap.to_string())])
 }
 
 pub fn recipient_or_sender(
@@ -193,8 +221,8 @@ pub fn mint_from_native(
     let bond_denom = deps.querier.query_bonded_denom()?;
     let amount = must_pay(&info, &bond_denom)?;
 
-    begin_op(&mut deps)?;
     let cfg = CONFIG.load(deps.storage)?;
+    let booked = begin_op(&mut deps, &cfg)?;
     let acc = ACCOUNTING.load(deps.storage)?;
     let recipient = recipient_or_sender(deps.as_ref(), &info, recipient)?;
     let (snap, synced) = valuation::load_op(&mut deps, &env, &cfg, &acc, amount)?;
@@ -214,6 +242,7 @@ pub fn mint_from_native(
     ensure_min_out(minted, min_out)?;
     Ok(res
         .add_attribute("action", "mint_from_native")
+        .add_attributes(booked)
         .add_attributes(synced))
 }
 
@@ -236,9 +265,8 @@ pub fn mint_from_lsm(
     recipient: Option<String>,
     min_out: Option<Uint128>,
 ) -> Result<Response, ContractError> {
-    begin_op(&mut deps)?;
-
     let cfg = CONFIG.load(deps.storage)?;
+    let booked = begin_op(&mut deps, &cfg)?;
     let mut acc = ACCOUNTING.load(deps.storage)?;
 
     if info.funds.is_empty() {
@@ -294,6 +322,7 @@ pub fn mint_from_lsm(
 
     Ok(Response::new()
         .add_attribute("action", "mint_from_lsm")
+        .add_attributes(booked)
         .add_attributes(synced)
         .add_attribute("recipient", &recipient)
         .add_submessages(submsgs)
@@ -319,7 +348,7 @@ pub fn burn(
     min_out: Option<Uint128>,
 ) -> Result<Response, ContractError> {
     let cfg = CONFIG.load(deps.storage)?;
-    begin_op(&mut deps)?;
+    let booked = begin_op(&mut deps, &cfg)?;
 
     let mut acc = ACCOUNTING.load(deps.storage)?;
     let lsd_amount = must_pay(&info, &cfg.denom)?;
@@ -412,6 +441,7 @@ pub fn burn(
     }
     Ok(res
         .add_attribute("action", "burn")
+        .add_attributes(booked)
         .add_attributes(synced)
         .add_attribute("burned", lsd_amount)
         .add_attribute("value", value)

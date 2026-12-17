@@ -83,10 +83,10 @@ fn value_delta(before: Uint256, after: Uint256) -> Delta {
 /// mints the fee, locks the holders' gain, and records the jail and commission-hold sightings. The
 /// last message is `AssertInvariants`.
 pub fn compound(mut deps: DepsMut, env: Env) -> Result<Response, ContractError> {
-    begin_op(&mut deps)?;
+    let cfg = CONFIG.load(deps.storage)?;
+    let booked = begin_op(&mut deps, &cfg)?;
 
     let now = env.block.time;
-    let cfg = CONFIG.load(deps.storage)?;
     let mut acc = ACCOUNTING.load(deps.storage)?;
     let p = &cfg.params;
     let (snap, synced) = valuation::load_op(&mut deps, &env, &cfg, &acc, Uint128::zero())?;
@@ -238,6 +238,7 @@ pub fn compound(mut deps: DepsMut, env: Env) -> Result<Response, ContractError> 
 
     Ok(Response::new()
         .add_attribute("action", "compound")
+        .add_attributes(booked)
         .add_attributes(synced)
         .add_attributes(jail_probation.into_iter().map(|v| ("jail_probation", v)))
         .add_attributes(jail_cleared.into_iter().map(|v| ("jail_cleared", v)))
@@ -300,7 +301,7 @@ fn sight_above_max(
 /// the current fee recipient; the operation closes with `AssertInvariants`. Run before a fee
 /// change, so the change moves no rate: the new fee applies to the rewards read from then on.
 pub fn settle_fee(mut deps: DepsMut, env: &Env, cfg: &Config) -> Result<Response, ContractError> {
-    begin_op(&mut deps)?;
+    let booked = begin_op(&mut deps, cfg)?;
 
     let mut acc = ACCOUNTING.load(deps.storage)?;
     let (snap, synced) = valuation::load_op(&mut deps, env, cfg, &acc, Uint128::zero())?;
@@ -322,6 +323,7 @@ pub fn settle_fee(mut deps: DepsMut, env: &Env, cfg: &Config) -> Result<Response
     ACCOUNTING.save(deps.storage, &acc)?;
 
     let mut res = Response::new()
+        .add_attributes(booked)
         .add_attributes(synced)
         .add_attribute("fee", fee_value)
         .add_attribute("fee_minted", fee_minted);

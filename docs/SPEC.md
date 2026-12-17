@@ -89,7 +89,11 @@ runs, the pause), `Rate`, `SimulateMintNative`,
 Checked by `AssertInvariants`, appended to every operation (mints, burns, Compound, `SetFee`), the
 whole transaction reverting otherwise:
 
-1. **Supply**: the LST supply equals `minted − burned` (the contract's books).
+1. **Supply**: the LST supply equals `minted − burned` (the contract's books). Between operations
+   the bank supply must be at most `minted − burned`; a lower supply (LST burned outside the
+   contract) is recorded as burned at the start of the next operation (`outside_burned` in its
+   response) and at a migration, after which the supply equals `minted − burned`. A supply above
+   it is refused.
 2. **Auto-claims**: the idle increase since the operation's start (rewards its delegation changes
    claimed) is locked at its holders' share, never shown at once.
 3. **Delegations**: each delegation matches what the contract expects within 2 units of rounding,
@@ -269,6 +273,9 @@ Behaviours to know:
 - **Bank transfers of ATOM.** A plain bank transfer of ATOM to the contract raises the rate at
   once: it is not spread over time like rewards, so it can be front-run (mint before, burn
   after). Incentives should not be sent that way.
+- **hATOM burned outside the contract.** It lowers the supply without changing the value, so it
+  also raises the rate at once and can be front-run the same way. The contract records it as
+  burned at the start of the next operation (§4).
 - **The liquid staking caps.** On gaia v29, `x/liquid` counts only tokenized shares as liquid
   staked: a tokenize adds to the count, a redeem subtracts, and ordinary delegations (the
   contract's included) don't count. Mints, LSM deposits and Compound never meet the caps; only a

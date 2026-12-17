@@ -104,6 +104,9 @@ pub struct State {
     /// Added to every delegation the contract makes, beyond the amount it sends: a chain whose
     /// delegation differs from what the contract books.
     pub delegate_skew: i128,
+    /// Burned from the contract's own balance by every `MsgBurn` it sends, beyond the amount: a
+    /// supply that falls inside an operation more than its books.
+    pub burn_skew: u128,
     /// Added to the contract's delegation by every LSM redeem, beyond the reply's amount: its part
     /// of the fraction of a unit the redeem's unbond leaves in a validator whose tokens/shares
     /// ratio is not 1 (up to 1 on a real chain).
@@ -490,6 +493,15 @@ impl Chain {
         self.st.borrow().bal(who.as_str(), denom)
     }
 
+    /// `amount` of `who`'s LST is burned outside the contract.
+    pub fn outside_burn(&mut self, who: &Addr, amount: u128) {
+        let denom = self.denom.clone();
+        let mut s = self.st.borrow_mut();
+
+        s.sub(who.as_str(), &denom, amount).unwrap();
+        *s.supply.get_mut(&denom).unwrap() -= amount;
+    }
+
     /// Advance time: bonded validators' delegations earn `rate` per token per second, less
     /// commission.
     pub fn advance(&mut self, secs: u64) {
@@ -812,7 +824,7 @@ impl Chain {
             "MsgBurn" => {
                 let m = proto::MsgBurn::decode(value.as_slice()).map_err(|e| e.to_string())?;
                 let c = m.amount.unwrap();
-                let x: u128 = c.amount.parse().unwrap();
+                let x: u128 = c.amount.parse::<u128>().unwrap() + s.burn_skew;
 
                 s.sub(&me, &c.denom, x)?;
                 *s.supply.get_mut(&c.denom).unwrap() -= x;

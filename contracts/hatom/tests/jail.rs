@@ -233,6 +233,18 @@ impl T {
                 Ok(s)
             });
         }
+        // So do its books of the supply (`minted − burned`), as its own mints and burns would.
+        let _ = ACCOUNTING.update(self.deps.as_mut().storage, |mut a| -> StdResult<_> {
+            let books = a.minted - a.burned;
+            let supply = Uint128::new(self.supply);
+
+            if supply > books {
+                a.minted += supply - books;
+            } else {
+                a.burned += books - supply;
+            }
+            Ok(a)
+        });
         let holder = self.deps.api.addr_make("holder");
 
         self.deps
@@ -1176,7 +1188,10 @@ fn the_bonded_set_is_queried_only_when_needed() {
             msg,
         )
         .unwrap();
+        // The mocked chain doesn't run the response: stand in for its burn and AssertInvariants.
         OP_GUARD.remove(t.deps.as_mut().storage);
+        t.supply -= 100 * ATOM;
+        t.sync();
     };
     assert_eq!(count(&mut t, &|t| burn(t, Some(2))), 0);
     // The default burn earns a rebate: one query decides it.

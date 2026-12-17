@@ -139,9 +139,11 @@ pub fn instantiate(
         .add_message(chain::mint(&me, &denom, deposit, &me)))
 }
 
-/// The wasm admin's. Never backwards, never another contract (cw2).
+/// The wasm admin's. Never backwards, never another contract (cw2). Books the LST burned outside
+/// the contract since the last operation (`ops::book_outside_burn`), so the `State` query is right
+/// at once; refused when the supply is above `minted − burned`.
 #[entry_point]
-pub fn migrate(deps: DepsMut, _env: Env, _msg: MigrateMsg) -> Result<Response, ContractError> {
+pub fn migrate(mut deps: DepsMut, _env: Env, _msg: MigrateMsg) -> Result<Response, ContractError> {
     // A plain "major.minor.patch" compare.
     let stored = cw2::get_contract_version(deps.storage)?;
     let v = |s: &str| {
@@ -159,8 +161,12 @@ pub fn migrate(deps: DepsMut, _env: Env, _msg: MigrateMsg) -> Result<Response, C
     }
 
     cw2::set_contract_version(deps.storage, CONTRACT_NAME, CONTRACT_VERSION)?;
+    let cfg = CONFIG.load(deps.storage)?;
+    let booked = ops::book_outside_burn(&mut deps, &cfg.denom)?;
 
-    Ok(Response::new().add_attribute("action", "migrate"))
+    Ok(Response::new()
+        .add_attribute("action", "migrate")
+        .add_attributes(booked))
 }
 
 // ---------------------------------------------------------------------------
