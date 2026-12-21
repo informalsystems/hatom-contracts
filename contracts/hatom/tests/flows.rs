@@ -165,6 +165,46 @@ fn compound_is_open_and_pays_no_caller() {
     c.check_invariants();
 }
 
+/// A coin of another denom in the pending rewards (donated to a validator's rewards pool, above
+/// `Decimal256`'s maximum) doesn't stop Compound: only the bond denom's amounts are read, floored.
+#[test]
+fn a_huge_foreign_reward_coin_does_not_stop_compound() {
+    let mut c = chain3();
+    let alice = c.addr("alice");
+
+    c.mint(&alice, 100_000 * ATOM, None).unwrap();
+    c.compound().unwrap();
+    let me = c.me.to_string();
+    {
+        let mut st = c.st.borrow_mut();
+        for v in &c.validators {
+            st.pending.remove(&(me.clone(), v.clone()));
+        }
+        // 1234.9 of the bond denom, next to 10^68 of a tokenfactory coin (18 decimals, a DecCoin).
+        st.pending
+            .insert((me.clone(), c.validators[0].clone()), 12_349 * SCALE / 10);
+        st.foreign_rewards.insert(
+            (me.clone(), c.validators[0].clone()),
+            vec![(
+                "factory/cosmos1donor/huge".to_string(),
+                format!("1{}.{}", "0".repeat(68), "0".repeat(18)),
+            )],
+        );
+    }
+    // The typed query fails on it: every amount is read as a `Decimal256`.
+    assert!(c
+        .deps
+        .as_ref()
+        .querier
+        .query_delegation_total_rewards(c.me.clone())
+        .is_err());
+
+    let res = c.compound().unwrap();
+    assert_eq!(attr(&res, "rewards"), "1234");
+    assert_eq!(c.st.borrow().pending_of(&me, &c.validators[0]), 0);
+    c.check_invariants();
+}
+
 /// A true-up is released over the time since the last Compound, at least the floor.
 #[test]
 fn a_long_gap_is_released_over_the_gap() {

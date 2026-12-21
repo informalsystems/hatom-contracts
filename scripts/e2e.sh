@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # End-to-end test of the contract on the local chain started by scripts/localnet.sh (gaiad with
 # x/liquid, tokenfactory and wasm): instantiate, mint from ATOM, mint from LSM shares, burn (the
-# default plan and a split), Compound, pause and unpause, the fee, a jailed validator reported and
-# removed, a basket change, a migration and the admin's transfer.
+# default plan and a split), Compound (also with a huge foreign coin in the pending rewards), pause
+# and unpause, the fee, a jailed validator reported and removed, a basket change, a migration and
+# the admin's transfer.
 #   LOCALNET_HOME=... [PORT_OFFSET=...] scripts/e2e.sh     (expects artifacts/hatom.wasm: scripts/build.sh)
 # Each check prints PASS/FAIL; the script stops at the first failure. About 4 minutes.
 set -euo pipefail
@@ -95,6 +96,21 @@ FEE=$(wattr "$RES" fee | jq -r '.[0]'); REWARDS=$(wattr "$RES" rewards | jq -r '
 (( $(balance "$TREASURY" "$DENOM") > 0 )) && pass "the fee recipient holds $(balance "$TREASURY" "$DENOM") units" || fail "no fee minted"
 [[ $(smart "$C" '{"state":{}}' | jq -r .locked) != 0 ]] && rate_ge "$(rate "$C")" "$R0" && pass "the true-up is locked, the rate continuous: $R0 -> $(rate "$C")" || fail "lock"
 exec_wasm user2 "$C" '{"compound":{}}' >/dev/null && pass "a second Compound right after: no interval" || fail "second compound: $LAST_ERR"
+
+# ---------------------------------------------------------------------------
+step "5b. A huge foreign coin in the pending rewards (MsgDepositValidatorRewardsPool): Compound still runs"
+tx user tokenfactory create-denom huge >/dev/null || fail "create-denom: $LAST_ERR"
+HUGE="factory/$USER/huge"; HUGE_AMOUNT="1$(printf '0%.0s' {1..70})"
+tx user tokenfactory mint "$HUGE_AMOUNT$HUGE" >/dev/null || fail "mint huge: $LAST_ERR"
+tx user distribution fund-validator-rewards-pool "$VAL1" "$HUGE_AMOUNT$HUGE" >/dev/null || fail "fund rewards pool: $LAST_ERR"
+# The CLI prints each DecCoin as "<amount><denom>".
+PENDING_HUGE=$(q distribution rewards-by-validator "$C" "$VAL1" | jq -r --arg d "$HUGE" '[.rewards[]? | select(endswith($d)) | rtrimstr($d)][0] // "0"')
+python3 -c "import sys; from decimal import Decimal as D; sys.exit(0 if D('$PENDING_HUGE') > D('115792089237316195423570985008687907853269984665640564039457') else 1)" \
+  && pass "the contract's pending rewards hold $PENDING_HUGE $HUGE (above Decimal256's maximum)" || fail "foreign pending $PENDING_HUGE"
+wait_blocks 2
+RES=$(exec_wasm user2 "$C" '{"compound":{}}') || fail "compound with a huge foreign coin pending: $LAST_ERR"
+REWARDS=$(wattr "$RES" rewards | jq -r '.[0]')
+(( REWARDS > 0 && REWARDS < 1000000000 )) && pass "Compound runs: rewards $REWARDS (the bond denom only)" || fail "rewards $REWARDS"
 
 # ---------------------------------------------------------------------------
 step "6. Pause: an operator pauses, only the admin resumes"

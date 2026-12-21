@@ -1,7 +1,8 @@
 //! Compound and AssertInvariants.
 //!
 //! **Compound** (anyone, at any time): reads every validator's pending rewards exactly (one
-//! `DelegationTotalRewards`), takes the fee on them and on the idle rewards not yet through it,
+//! `DelegationTotalRewards`, read raw: only the bond denom's amounts are parsed, floored, so a
+//! foreign coin donated to a validator's rewards pool can't fail it), takes the fee on them and on the idle rewards not yet through it,
 //! claims them all and delegates them to the `default_legs` most under-weight bonded validators
 //! at or under the commission maximum. It records a sighting of every weighted validator above
 //! the maximum, and starts the cooldown of one seen back at or under it: the commission hold
@@ -13,10 +14,13 @@
 //! against the contract's own accounting, the auto-claims of the operation's delegation changes
 //! (locked), and the rate.
 
+use std::str::FromStr;
+
 use cosmwasm_std::{
-    Coin, CosmosMsg, DepsMut, DistributionMsg, Env, MessageInfo, Response, StakingMsg, StdError,
-    StdResult, Storage, Timestamp, Uint128, Uint256,
+    Coin, CosmosMsg, Decimal256, DepsMut, DistributionMsg, DistributionQuery, Env, MessageInfo,
+    Response, StakingMsg, StdError, StdResult, Storage, Timestamp, Uint128, Uint256,
 };
+use serde::Deserialize;
 
 use crate::accrual::{claim_true_up, Delta, Lock, Valuation};
 use crate::active_set::masks;
@@ -28,11 +32,38 @@ use crate::ops::{assert_msg, begin_op};
 use crate::state::{Accounting, Config, ACCOUNTING, BASKET, CONFIG, OP_GUARD, REDEEMS};
 use crate::valuation::{self, Snapshot, HOLD_OPEN};
 
-/// Each validator's exact pending rewards (bond denom, floored), in the snapshot's order.
+/// The answer of `DelegationTotalRewards`, with the amounts left as text: anyone can donate coins
+/// of any denom to a validator's rewards pool, and the typed query reads every one of them as a
+/// `Decimal256`, so a foreign coin too large for it would fail the query, and Compound with it.
+#[derive(Deserialize)]
+struct TotalRewards {
+    #[serde(default)]
+    rewards: Vec<ValidatorRewards>,
+}
+
+#[derive(Deserialize)]
+struct ValidatorRewards {
+    validator_address: String,
+    #[serde(default)]
+    reward: Vec<RewardText>,
+}
+
+#[derive(Deserialize)]
+struct RewardText {
+    denom: String,
+    amount: String,
+}
+
+/// Each validator's exact pending rewards in the snapshot's order: the bond denom's amounts, floored
+/// (above `Uint128::MAX`: `Uint128::MAX`). The query is read raw and only the bond denom's amounts
+/// are parsed, so no coin of another denom, however large, can fail it.
 fn read_pending(deps: &DepsMut, env: &Env, snap: &Snapshot) -> StdResult<Vec<Uint128>> {
-    let res = deps
-        .querier
-        .query_delegation_total_rewards(env.contract.address.clone())?;
+    let res: TotalRewards = deps.querier.query(
+        &DistributionQuery::DelegationTotalRewards {
+            delegator_address: env.contract.address.to_string(),
+        }
+        .into(),
+    )?;
     let mut read = vec![Uint128::zero(); snap.validators.len()];
     for r in res.rewards {
         if let Some(i) = snap.index_of(&r.validator_address) {
@@ -40,8 +71,11 @@ fn read_pending(deps: &DepsMut, env: &Env, snap: &Snapshot) -> StdResult<Vec<Uin
                 .reward
                 .iter()
                 .filter(|c| c.denom == snap.bond_denom)
-                .map(|c| Uint128::try_from(c.amount.to_uint_floor()).unwrap_or(Uint128::MAX))
-                .sum();
+                .map(|c| {
+                    let amount = Decimal256::from_str(&c.amount)?;
+                    Ok(Uint128::try_from(amount.to_uint_floor()).unwrap_or(Uint128::MAX))
+                })
+                .sum::<StdResult<Uint128>>()?;
         }
     }
 

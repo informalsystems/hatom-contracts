@@ -91,6 +91,9 @@ pub struct State {
     pub delegations: BTreeMap<(String, String), u128>,
     /// Pending rewards ×SCALE.
     pub pending: BTreeMap<(String, String), u128>,
+    /// Coins of other denoms in a delegation's pending rewards (anyone can donate them to a
+    /// validator's rewards pool): (denom, amount as the chain prints a DecCoin). Never claimed here.
+    pub foreign_rewards: BTreeMap<(String, String), Vec<(String, String)>>,
     pub validators: BTreeMap<String, Val>,
     /// The chain refuses the staking module's gRPC `Query/Validator` (an upgrade may take it off the
     /// allow-list).
@@ -270,8 +273,18 @@ impl Querier for ChainQuerier {
                     .map(|(d, v)| {
                         let p = s.pending.get(&(d.clone(), v.clone())).copied().unwrap_or(0);
                         let dec = Decimal256::from_ratio(p, SCALE);
+                        let mut reward =
+                            vec![serde_json::json!({"denom": BOND, "amount": dec.to_string()})];
+                        for (denom, amount) in s
+                            .foreign_rewards
+                            .get(&(d.clone(), v.clone()))
+                            .into_iter()
+                            .flatten()
+                        {
+                            reward.push(serde_json::json!({"denom": denom, "amount": amount}));
+                        }
 
-                        serde_json::json!({"validator_address": v, "reward": [{"denom": BOND, "amount": dec.to_string()}]})
+                        serde_json::json!({"validator_address": v, "reward": reward})
                     })
                     .collect();
 

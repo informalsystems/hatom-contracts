@@ -1,9 +1,10 @@
 //! Rewards in the rate (pure: no storage, no queries).
 //!
 //! **The estimate.** The holders' value counts no pending rewards between readings: a Compound
-//! reads every validator's pending rewards exactly (`DelegationTotalRewards`, floored) and claims
-//! them all, so the estimate of what is pending is 0 after it, and never above the chain's pending
-//! (a delegation's pending rewards never decrease between two claims).
+//! reads every validator's pending rewards exactly (`DelegationTotalRewards`, the bond denom's
+//! amounts only, floored) and claims them all, so the estimate of what is pending is 0 after it, and
+//! never above the chain's pending (a delegation's pending rewards never decrease between two
+//! claims).
 //!
 //! **True-ups go to the lock.** Whenever rewards arrive (a Compound's claims, or an auto-claim by a
 //! delegation change), the holders' share of them is added to a locked surplus, released linearly

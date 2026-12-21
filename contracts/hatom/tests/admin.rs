@@ -595,6 +595,28 @@ fn migrate_is_the_same_contract_forward_only() {
     );
 }
 
+/// 0.1.1 → this version: the version is the only change to the state.
+#[test]
+fn migrate_from_0_1_1_changes_only_the_version() {
+    let mut c = Chain::new(2, &[5_000, 5_000]);
+    let alice = c.addr("alice");
+    c.mint(&alice, 100 * ATOM, None).unwrap();
+    c.compound().unwrap();
+    cw2::set_contract_version(&mut c.deps.storage, "crates.io:hatom", "0.1.1").unwrap();
+
+    let before = c.snapshot().1;
+    let env = c.env();
+    hatom::contract::migrate(c.deps.as_mut(), env, MigrateMsg {}).unwrap();
+    assert_eq!(
+        cw2::get_contract_version(&c.deps.storage).unwrap().version,
+        env!("CARGO_PKG_VERSION")
+    );
+
+    cw2::set_contract_version(&mut c.deps.storage, "crates.io:hatom", "0.1.1").unwrap();
+    assert_eq!(c.snapshot().1, before);
+    c.check_invariants();
+}
+
 /// Funds are taken by the three entries only; the bond denom sent anywhere else is refused (it
 /// would be counted as rewards).
 #[test]
