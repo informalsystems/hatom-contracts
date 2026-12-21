@@ -9,6 +9,7 @@
   The query is now read raw and only the bond denom's amounts are parsed (floored, as before);
   the readings are unchanged. No state change at migration.
 - Wasm: `artifacts/hatom.wasm` sha256 `78c677a9350c820fe697b9f4a10b2ce051f0f34123d42d690242eac50102c8d3`.
+- Code ID: 942
 
 ## 0.1.1
 
