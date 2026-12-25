@@ -8,7 +8,7 @@ one fee on rewards. One CosmWasm contract on the Hub's `x/liquid` and tokenfacto
 
 **Specification:** [docs/SPEC.md](docs/SPEC.md) (messages, roles, settings, invariants).
 
-**Audit:** [audits/2026-12-18-bugless-hatom.pdf](audits/2026-12-18-bugless-hatom.pdf) by bugless (Mirel Dalcekovic): commit `e30edbe` and the fixes up to `cab208a` (November 2026), and the 0.1.1 change `ad5c701` (December 2026).
+**Audit:** [audits/2026-12-25-bugless-hatom.pdf](audits/2026-12-25-bugless-hatom.pdf) by bugless (Mirel Dalcekovic): commit `e30edbe` and the fixes up to `cab208a` (November 2026), the 0.1.1 change `ad5c701` and the 0.1.2 change `0d1c0cd` (December 2026).
 
 ## Layout
 
